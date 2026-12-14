@@ -1,0 +1,29 @@
+# Flutter / Dart build & tool artifacts
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Android / Gradle local caches
+android/.gradle/
+android/local.properties
+android/**/gradle-wrapper.jar
+*.jks
+*.keystore
+
+# Firebase local logs
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+.firebase/

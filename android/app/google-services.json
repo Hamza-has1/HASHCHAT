@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "586261732541",
+    "project_id": "hashchat-app-live",
+    "storage_bucket": "hashchat-app-live.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:586261732541:android:4e8eab3a08b99d82b5abd4",
+        "android_client_info": {
+          "package_name": "com.hashchat.supabase.hashchat_supabase"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAeMM21Pivd0y_zxSK_CjLWL7QyZDCPpYI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

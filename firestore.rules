@@ -1,0 +1,944 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — HashChat Cloud Firestore
+// ===============================================================
+//
+// 1. Collection: handles/{handle}
+//    Document ID: lowercase handle matching ^[a-z0-9_]{3,24}$
+//    Purpose: Public handle availability check and exact @handle -> UID lookup.
+//             Contains NO PII (no email, phone, password, or private tokens).
+//    Fields:
+//      - uid: string (required, 1..128 chars, immutable, == auth.uid on create)
+//      - handle: string (required, matches ^[a-z0-9_]{3,24}$, immutable, == {handle})
+//      - display_name: string (required, 1..80 chars)
+//      - avatar_color: string | null (optional, <= 350000 chars)
+//      - created_at: timestamp | ISO string | null (optional, immutable)
+//      - updated_at: timestamp | ISO string | null (optional)
+//
+// 2. Collection: users/{uid}
+//    Document ID: Firebase Auth UID
+//    Purpose: Peer-readable public user profile (no PII: no email, phone, PINs, or role fields).
+//    Fields:
+//      - id: string (required, immutable, == {uid})
+//      - handle: string (required, matches ^[a-z0-9_]{3,24}$)
+//      - display_name: string (required, 1..80 chars)
+//      - about: string | null (optional, 0..300 chars)
+//      - avatar_color: string | null (optional, 0..350000 chars — hex, URL, or inline DP spec)
+//      - avatar_url: string | null (optional, http(s) URL <= 2048 chars)
+//      - is_online: bool | null (optional)
+//      - last_seen_at: timestamp | ISO string | null (optional)
+//      - created_at: timestamp | ISO string | null (optional, immutable)
+//      - updated_at: timestamp | ISO string | null (optional)
+//
+//    Subcollections under users/{uid} (strictly owner-only):
+//      - users/{uid}/settings/{docId}: private app & per-conversation preferences (<= 100 keys)
+//      - users/{uid}/blocked/{peerId}: blocked peer records
+//      - users/{uid}/linked_devices/{deviceId}: companion device records
+//
+// 3. Collection: conversations/{convId}
+//    Document ID: conversation ID (e.g. deterministic sorted uid pair or UUID)
+//    Fields:
+//      - id: string | null (optional, == {convId})
+//      - participants: list<string> (required, size == 2, immutable on update)
+//      - participant_profiles: map | null (optional, <= 2 entries)
+//      - last_message: string (<= 2000) | map (<= 25 keys) | null (optional)
+//      - last_message_text: string | null (optional, <= 2000 chars)
+//      - last_message_sender_id: string | null (optional, <= 128 chars)
+//      - last_message_kind: string | null (optional, <= 32 chars)
+//      - last_message_at: timestamp | ISO string | null (optional)
+//      - unread_counts: map | null (optional, <= 2 entries)
+//      - unread_count: int | null (optional, 0..1000000)
+//      - typing: map | null (optional, <= 2 entries)
+//      - archived_by: list (<= 2) | map (<= 2) | null (optional)
+//      - favorite_by / favorited_by: list (<= 2) | map (<= 2) | null (optional)
+//      - muted_by: list (<= 2) | map (<= 2) | null (optional)
+//      - created_at: timestamp | ISO string | null (optional, immutable)
+//      - updated_at: timestamp | ISO string | null (optional)
+//
+//    Subcollection: conversations/{convId}/messages/{msgId}
+//    Fields:
+//      - id: string | null (optional, immutable, == {msgId})
+//      - client_msg_id: string | null (optional, immutable, 1..128 chars)
+//      - conversation_id: string (required, immutable, == {convId})
+//      - sender_id: string (required, immutable, == auth.uid on create)
+//      - recipient_id: string (required, immutable, in parent participants)
+//      - body: string (required, 0..750000 chars — plain text, __HC_V2__ wire payload, or __HC_VIEWED__)
+//      - text: string | null (optional, 0..10000 chars)
+//      - kind: string | null (optional, <= 32 chars)
+//      - media_url: string | null (optional, http(s) URL <= 2048 chars)
+//      - storage_path: string | null (optional, <= 512 chars, no '..')
+//      - sticker_id: string | null (optional, <= 128 chars)
+//      - view_once: bool | null (optional)
+//      - duration_seconds: int | null (optional, 0..86400)
+//      - reply_to_id: string | null (optional, <= 128 chars)
+//      - reactions: map | null (optional, <= 10 entries)
+//      - pinned: bool | null (optional)
+//      - starred: bool | null (optional)
+//      - starred_by: list (<= 2) | map (<= 2) | null (optional)
+//      - metadata: map | null (optional, <= 50 entries — e.g. poll votes)
+//      - edited_at: timestamp | ISO string | null (optional)
+//      - deleted_for_everyone: bool | null (optional)
+//      - delivered_at: timestamp | ISO string | null (optional)
+//      - read_at: timestamp | ISO string | null (optional)
+//      - created_at: timestamp | ISO string | null (optional, immutable)
+//      - updated_at: timestamp | ISO string | null (optional)
+//
+// 4. Collection: call_signals/{recipientUid}/events/{signalId}
+//    Purpose: Ephemeral WebRTC call signaling inbox (offer, answer, ice, reject, busy, hangup).
+//    Fields:
+//      - from_uid: string (required, == auth.uid)
+//      - to_uid: string | null (optional, == {recipientUid})
+//      - sender_id: string | null (optional, == auth.uid)
+//      - sig_id: string | null (optional, <= 128 chars)
+//      - type: string (required top-level or inside payload: offer|answer|ice|ice_batch|reject|busy|hangup|ringing)
+//      - call_id: string (required top-level or inside payload, 1..128 chars)
+//      - conversation_id: string | null (optional, <= 128 chars)
+//      - is_video: bool | null (optional)
+//      - sdp: string | null (optional, <= 65536 chars)
+//      - sdp_type: string | null (optional, <= 32 chars)
+//      - candidate: map | null (optional, <= 10 entries)
+//      - candidates: list | null (optional, <= 100 entries)
+//      - caller: map | null (optional, <= 10 entries)
+//      - payload: map | null (optional, <= 30 entries)
+//      - created_at: timestamp | ISO string | null (optional)
+//
+// 5. Collection: statuses/{statusId}
+//    Purpose: 24-hour disappearing user statuses readable by authenticated users.
+//    Fields:
+//      - id: string | null (optional, immutable, == {statusId})
+//      - user_id: string (required, immutable, == auth.uid)
+//      - owner_name: string | null (optional, <= 80 chars)
+//      - owner_handle: string | null (optional, <= 24 chars)
+//      - owner_color: string | null (optional, <= 350000 chars)
+//      - media_kind: string (required: text | image | video)
+//      - caption: string | null (optional, <= 1000 chars)
+//      - media_url: string | null (optional, http(s) URL <= 2048 chars)
+//      - storage_path: string | null (optional, <= 512 chars, no '..')
+//      - inline_base64: string | null (optional, <= 900000 chars)
+//      - local_path: string | null (optional, <= 512 chars)
+//      - background_hex: string | null (optional, <= 32 chars)
+//      - privacy_mode: string | null (optional, <= 32 chars)
+//      - created_at: timestamp | ISO string | null (optional, immutable)
+//      - expires_at: timestamp | ISO string | null (optional)
+//      - viewed_by_me: bool | null (optional)
+//      - viewer_count: int | null (optional, 0..10000000)
+//      - viewer_ids: list | null (optional, <= 1000 entries)
+//      - updated_at: timestamp | ISO string | null (optional)
+//
+// 6. Collection: rooms/{roomId}
+//    Purpose: Groups, communities, channels, and event broadcasts.
+//    Fields:
+//      - id: string | null (optional, immutable, == {roomId})
+//      - kind: string (required, immutable: group | community | channel | broadcast)
+//      - title: string (required, 1..100 chars)
+//      - description: string | null (optional, 0..500 chars)
+//      - avatar_color: string | null (optional, 0..350000 chars)
+//      - owner_id: string (required, immutable, == auth.uid on create)
+//      - parent_community_id: string | null (optional, <= 128 chars)
+//      - invite_code: string | null (optional, <= 64 chars)
+//      - is_public: bool (required)
+//      - member_ids: list<string> (required, 1..500 entries, includes owner_id)
+//      - last_message: string | null (optional, <= 2000 chars)
+//      - last_message_at: timestamp | ISO string | null (optional)
+//      - created_at: timestamp | ISO string | null (optional, immutable)
+//      - updated_at: timestamp | ISO string | null (optional)
+//
+//    Subcollection: rooms/{roomId}/messages/{msgId}
+//    Fields:
+//      - id: string | null (optional, == {msgId})
+//      - room_id: string (required, == {roomId})
+//      - sender_id: string (required, == auth.uid)
+//      - sender_name: string | null (optional, 0..80 chars)
+//      - body: string (required, 1..10000 chars)
+//      - created_at: timestamp | ISO string | null (optional)
+//      - event_at: timestamp | ISO string | null (optional)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.uid == request.auth.uid;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidUidString(val) {
+      return val is string && val.size() >= 1 && val.size() <= 128;
+    }
+
+    function isValidHandle(val) {
+      return val is string && val.matches('^[a-z0-9_]{3,24}$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    function isValidOptionalInt(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidList(data[field], maxSize);
+    }
+
+    function isValidOptionalMap(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is map && data[field].size() <= maxSize);
+    }
+
+    function isValidOptionalListOrMap(data, field, maxSize) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is list && data[field].size() <= maxSize) ||
+        (data[field] is map && data[field].size() <= maxSize);
+    }
+
+    function isValidTimestampOrIso(val) {
+      return val is timestamp ||
+        (val is string && val.size() >= 10 && val.size() <= 64);
+    }
+
+    function isValidOptionalTimestampOrIso(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidTimestampOrIso(data[field]);
+    }
+
+    function isValidOptionalUrl(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string &&
+         data[field].size() <= 2048 &&
+         (data[field] == '' ||
+          data[field].matches('^https://.*') ||
+          data[field].matches('^http://.*')));
+    }
+
+    function isValidOptionalStoragePath(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string &&
+         data[field].size() <= 512 &&
+         !data[field].matches('.*\\.\\..*'));
+    }
+
+    function isValidOptionalId(data, field, expectedId) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field] == expectedId);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    // 1. handles/{handle}
+    function isValidHandleDoc(handleId, data) {
+      return isValidHandle(handleId) &&
+        hasRequiredFields(data, ['uid', 'handle', 'display_name']) &&
+        hasOnlyAllowedFields(data, [
+          'uid',
+          'handle',
+          'display_name',
+          'avatar_color',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isValidUidString(data.uid) &&
+        isValidHandle(data.handle) &&
+        data.handle == handleId &&
+        isValidString(data.display_name, 1, 80) &&
+        isValidNullableString(data, 'avatar_color', 0, 350000) &&
+        isValidOptionalTimestampOrIso(data, 'created_at') &&
+        isValidOptionalTimestampOrIso(data, 'updated_at');
+    }
+
+    // 2. users/{uid}
+    function isValidUserProfile(uid, data) {
+      return hasRequiredFields(data, ['id', 'handle', 'display_name']) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'handle',
+          'display_name',
+          'about',
+          'avatar_color',
+          'avatar_url',
+          'is_online',
+          'last_seen_at',
+          'created_at',
+          'updated_at'
+        ]) &&
+        data.id is string &&
+        data.id == uid &&
+        isValidHandle(data.handle) &&
+        isValidString(data.display_name, 1, 80) &&
+        isValidNullableString(data, 'about', 0, 300) &&
+        isValidNullableString(data, 'avatar_color', 0, 350000) &&
+        isValidOptionalUrl(data, 'avatar_url') &&
+        isValidOptionalBool(data, 'is_online') &&
+        isValidOptionalTimestampOrIso(data, 'last_seen_at') &&
+        isValidOptionalTimestampOrIso(data, 'created_at') &&
+        isValidOptionalTimestampOrIso(data, 'updated_at');
+    }
+
+    // 2a. users/{uid}/settings/{docId}
+    function isValidUserSettings(data) {
+      return data.keys().size() <= 100 &&
+        !data.keys().hasAny(['role', 'roles', 'is_admin', 'isAdmin', 'permissions']) &&
+        isValidNullableString(data, 'theme_mode', 1, 32) &&
+        isValidNullableString(data, 'font_size', 1, 32) &&
+        isValidNullableString(data, 'last_seen_visibility', 1, 32) &&
+        isValidNullableString(data, 'about_visibility', 1, 32) &&
+        isValidOptionalBool(data, 'read_receipts') &&
+        isValidOptionalBool(data, 'notifications_enabled') &&
+        isValidOptionalTimestampOrIso(data, 'created_at') &&
+        isValidOptionalTimestampOrIso(data, 'updated_at');
+    }
+
+    // 2b. users/{uid}/blocked/{peerId}
+    function isValidBlockedDoc(peerId, data) {
+      return isValidUidString(peerId) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'peer_id',
+          'handle',
+          'display_name',
+          'about',
+          'avatar_color',
+          'reason',
+          'blocked_at',
+          'created_at'
+        ]) &&
+        isValidOptionalId(data, 'id', peerId) &&
+        isValidOptionalId(data, 'peer_id', peerId) &&
+        isValidNullableString(data, 'handle', 0, 24) &&
+        isValidNullableString(data, 'display_name', 0, 80) &&
+        isValidNullableString(data, 'about', 0, 300) &&
+        isValidNullableString(data, 'avatar_color', 0, 350000) &&
+        isValidNullableString(data, 'reason', 0, 250) &&
+        isValidOptionalTimestampOrIso(data, 'blocked_at') &&
+        isValidOptionalTimestampOrIso(data, 'created_at');
+    }
+
+    // 2c. users/{uid}/linked_devices/{deviceId}
+    function isValidLinkedDevice(deviceId, data) {
+      return isValidString(deviceId, 1, 128) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'deviceName',
+          'device_name',
+          'platform',
+          'lastActiveAt',
+          'last_active_at',
+          'created_at',
+          'fcm_token'
+        ]) &&
+        isValidOptionalId(data, 'id', deviceId) &&
+        (('deviceName' in data && isValidString(data.deviceName, 1, 120)) ||
+         ('device_name' in data && isValidString(data.device_name, 1, 120))) &&
+        isValidNullableString(data, 'platform', 0, 80) &&
+        isValidOptionalTimestampOrIso(data, 'lastActiveAt') &&
+        isValidOptionalTimestampOrIso(data, 'last_active_at') &&
+        isValidOptionalTimestampOrIso(data, 'created_at') &&
+        isValidNullableString(data, 'fcm_token', 0, 512);
+    }
+
+    // 3. conversations/{convId}
+    function isValidParticipantsList(participants) {
+      return participants is list &&
+        participants.size() == 2 &&
+        isValidUidString(participants[0]) &&
+        isValidUidString(participants[1]);
+    }
+
+    function isValidConversation(convId, data) {
+      return hasRequiredFields(data, ['participants']) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'participants',
+          'participant_profiles',
+          'last_message',
+          'last_message_text',
+          'last_message_sender_id',
+          'last_message_kind',
+          'last_message_at',
+          'unread_counts',
+          'unread_count',
+          'typing',
+          'archived_by',
+          'favorite_by',
+          'favorited_by',
+          'muted_by',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isValidOptionalId(data, 'id', convId) &&
+        isValidParticipantsList(data.participants) &&
+        isValidOptionalMap(data, 'participant_profiles', 2) &&
+        (!('last_message' in data) ||
+         data.last_message == null ||
+         isValidString(data.last_message, 0, 2000) ||
+         (data.last_message is map && data.last_message.size() <= 25)) &&
+        isValidNullableString(data, 'last_message_text', 0, 2000) &&
+        isValidNullableString(data, 'last_message_sender_id', 0, 128) &&
+        isValidNullableString(data, 'last_message_kind', 0, 32) &&
+        isValidOptionalTimestampOrIso(data, 'last_message_at') &&
+        isValidOptionalMap(data, 'unread_counts', 2) &&
+        isValidOptionalInt(data, 'unread_count', 0, 1000000) &&
+        isValidOptionalMap(data, 'typing', 2) &&
+        isValidOptionalListOrMap(data, 'archived_by', 2) &&
+        isValidOptionalListOrMap(data, 'favorite_by', 2) &&
+        isValidOptionalListOrMap(data, 'favorited_by', 2) &&
+        isValidOptionalListOrMap(data, 'muted_by', 2) &&
+        isValidOptionalTimestampOrIso(data, 'created_at') &&
+        isValidOptionalTimestampOrIso(data, 'updated_at');
+    }
+
+    // 3a. conversations/{convId}/messages/{msgId}
+    function isConversationParticipant(convId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/conversations/$(convId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participants;
+    }
+
+    function isValidMessage(convId, msgId, data) {
+      return hasRequiredFields(data, ['conversation_id', 'sender_id', 'recipient_id', 'body']) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'client_msg_id',
+          'conversation_id',
+          'sender_id',
+          'recipient_id',
+          'body',
+          'text',
+          'kind',
+          'media_url',
+          'storage_path',
+          'sticker_id',
+          'view_once',
+          'duration_seconds',
+          'reply_to_id',
+          'reactions',
+          'pinned',
+          'starred',
+          'starred_by',
+          'metadata',
+          'edited_at',
+          'deleted_for_everyone',
+          'delivered_at',
+          'read_at',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isValidOptionalId(data, 'id', msgId) &&
+        isValidNullableString(data, 'client_msg_id', 1, 128) &&
+        data.conversation_id is string &&
+        data.conversation_id == convId &&
+        isValidUidString(data.sender_id) &&
+        isValidUidString(data.recipient_id) &&
+        isValidString(data.body, 0, 750000) &&
+        isValidNullableString(data, 'text', 0, 10000) &&
+        isValidNullableString(data, 'kind', 1, 32) &&
+        isValidOptionalUrl(data, 'media_url') &&
+        isValidOptionalStoragePath(data, 'storage_path') &&
+        isValidNullableString(data, 'sticker_id', 0, 128) &&
+        isValidOptionalBool(data, 'view_once') &&
+        isValidOptionalInt(data, 'duration_seconds', 0, 86400) &&
+        isValidNullableString(data, 'reply_to_id', 0, 128) &&
+        isValidOptionalMap(data, 'reactions', 10) &&
+        isValidOptionalBool(data, 'pinned') &&
+        isValidOptionalBool(data, 'starred') &&
+        isValidOptionalListOrMap(data, 'starred_by', 2) &&
+        isValidOptionalMap(data, 'metadata', 50) &&
+        isValidOptionalTimestampOrIso(data, 'edited_at') &&
+        isValidOptionalBool(data, 'deleted_for_everyone') &&
+        isValidOptionalTimestampOrIso(data, 'delivered_at') &&
+        isValidOptionalTimestampOrIso(data, 'read_at') &&
+        isValidOptionalTimestampOrIso(data, 'created_at') &&
+        isValidOptionalTimestampOrIso(data, 'updated_at');
+    }
+
+    function isViewOnceMessage(msgData) {
+      return ('view_once' in msgData && msgData.view_once == true) ||
+        (msgData.body is string && msgData.body.matches('.*"vo":\\s*true.*'));
+    }
+
+    function isValidMessageUpdateBySender() {
+      return request.auth.uid == resource.data.sender_id &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'body',
+          'text',
+          'kind',
+          'edited_at',
+          'deleted_for_everyone',
+          'pinned',
+          'starred',
+          'starred_by',
+          'reactions',
+          'metadata',
+          'updated_at'
+        ]);
+    }
+
+    function isValidMessageUpdateByRecipient() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return request.auth.uid != resource.data.sender_id &&
+        (
+          changed.hasOnly([
+            'delivered_at',
+            'read_at',
+            'reactions',
+            'starred',
+            'starred_by',
+            'pinned',
+            'metadata',
+            'updated_at'
+          ]) ||
+          (
+            isViewOnceMessage(resource.data) &&
+            changed.hasOnly([
+              'body',
+              'text',
+              'kind',
+              'delivered_at',
+              'read_at',
+              'updated_at'
+            ]) &&
+            request.resource.data.body == '__HC_VIEWED__'
+          )
+        );
+    }
+
+    // 4. call_signals/{recipientUid}/events/{signalId}
+    function isValidCallSignalType(t) {
+      return t in ['offer', 'answer', 'ice', 'ice_batch', 'reject', 'busy', 'hangup', 'ringing'];
+    }
+
+    function isValidCallSignal(recipientUid, data) {
+      let hasTopLevelSignal = ('type' in data && isValidCallSignalType(data.type) &&
+        'call_id' in data && isValidString(data.call_id, 1, 128));
+      let hasWrappedSignal = ('payload' in data && data.payload is map &&
+        data.payload.size() <= 30 &&
+        'type' in data.payload && isValidCallSignalType(data.payload.type) &&
+        'call_id' in data.payload && isValidString(data.payload.call_id, 1, 128));
+
+      return hasRequiredFields(data, ['from_uid']) &&
+        hasOnlyAllowedFields(data, [
+          'from_uid',
+          'to_uid',
+          'sender_id',
+          'sig_id',
+          'type',
+          'call_id',
+          'conversation_id',
+          'is_video',
+          'sdp',
+          'sdp_type',
+          'candidate',
+          'candidates',
+          'caller',
+          'payload',
+          'created_at'
+        ]) &&
+        isValidUidString(data.from_uid) &&
+        data.from_uid == request.auth.uid &&
+        isValidOptionalId(data, 'to_uid', recipientUid) &&
+        isValidOptionalId(data, 'sender_id', request.auth.uid) &&
+        isValidNullableString(data, 'sig_id', 0, 128) &&
+        (hasTopLevelSignal || hasWrappedSignal) &&
+        isValidNullableString(data, 'conversation_id', 0, 128) &&
+        isValidOptionalBool(data, 'is_video') &&
+        isValidNullableString(data, 'sdp', 0, 65536) &&
+        isValidNullableString(data, 'sdp_type', 0, 32) &&
+        isValidOptionalMap(data, 'candidate', 10) &&
+        isValidOptionalList(data, 'candidates', 100) &&
+        isValidOptionalMap(data, 'caller', 10) &&
+        isValidOptionalMap(data, 'payload', 30) &&
+        isValidOptionalTimestampOrIso(data, 'created_at');
+    }
+
+    // 5. statuses/{statusId}
+    function isValidStatus(statusId, data) {
+      return hasRequiredFields(data, ['user_id', 'media_kind']) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'user_id',
+          'owner_name',
+          'owner_handle',
+          'owner_color',
+          'media_kind',
+          'caption',
+          'media_url',
+          'storage_path',
+          'inline_base64',
+          'local_path',
+          'background_hex',
+          'privacy_mode',
+          'created_at',
+          'expires_at',
+          'viewed_by_me',
+          'viewer_count',
+          'viewer_ids',
+          'updated_at'
+        ]) &&
+        isValidOptionalId(data, 'id', statusId) &&
+        isValidUidString(data.user_id) &&
+        isValidNullableString(data, 'owner_name', 0, 80) &&
+        isValidNullableString(data, 'owner_handle', 0, 24) &&
+        isValidNullableString(data, 'owner_color', 0, 350000) &&
+        data.media_kind in ['text', 'image', 'video'] &&
+        isValidNullableString(data, 'caption', 0, 1000) &&
+        isValidOptionalUrl(data, 'media_url') &&
+        isValidOptionalStoragePath(data, 'storage_path') &&
+        isValidNullableString(data, 'inline_base64', 0, 900000) &&
+        isValidNullableString(data, 'local_path', 0, 512) &&
+        isValidNullableString(data, 'background_hex', 0, 32) &&
+        isValidNullableString(data, 'privacy_mode', 1, 32) &&
+        isValidOptionalTimestampOrIso(data, 'created_at') &&
+        isValidOptionalTimestampOrIso(data, 'expires_at') &&
+        isValidOptionalBool(data, 'viewed_by_me') &&
+        isValidOptionalInt(data, 'viewer_count', 0, 10000000) &&
+        isValidOptionalList(data, 'viewer_ids', 1000) &&
+        isValidOptionalTimestampOrIso(data, 'updated_at');
+    }
+
+    // 6. rooms/{roomId}
+    function isValidRoom(roomId, data) {
+      return hasRequiredFields(data, ['kind', 'title', 'owner_id', 'is_public', 'member_ids']) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'kind',
+          'title',
+          'description',
+          'avatar_color',
+          'owner_id',
+          'parent_community_id',
+          'invite_code',
+          'is_public',
+          'member_ids',
+          'last_message',
+          'last_message_at',
+          'created_at',
+          'updated_at'
+        ]) &&
+        isValidOptionalId(data, 'id', roomId) &&
+        data.kind in ['group', 'community', 'channel', 'broadcast'] &&
+        isValidString(data.title, 1, 100) &&
+        isValidNullableString(data, 'description', 0, 500) &&
+        isValidNullableString(data, 'avatar_color', 0, 350000) &&
+        isValidUidString(data.owner_id) &&
+        isValidNullableString(data, 'parent_community_id', 0, 128) &&
+        isValidNullableString(data, 'invite_code', 0, 64) &&
+        data.is_public is bool &&
+        data.member_ids is list &&
+        data.member_ids.size() >= 1 &&
+        data.member_ids.size() <= 500 &&
+        data.owner_id in data.member_ids &&
+        isValidNullableString(data, 'last_message', 0, 2000) &&
+        isValidOptionalTimestampOrIso(data, 'last_message_at') &&
+        isValidOptionalTimestampOrIso(data, 'created_at') &&
+        isValidOptionalTimestampOrIso(data, 'updated_at');
+    }
+
+    function isSelfJoinPublicRoom() {
+      let prevMembers = resource.data.member_ids;
+      let nextMembers = request.resource.data.member_ids;
+      return resource.data.is_public == true &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['member_ids', 'updated_at']) &&
+        prevMembers is list &&
+        nextMembers is list &&
+        request.auth.uid in nextMembers &&
+        (
+          (request.auth.uid in prevMembers && nextMembers == prevMembers) ||
+          (
+            !(request.auth.uid in prevMembers) &&
+            nextMembers.size() == prevMembers.size() + 1 &&
+            nextMembers.hasAll(prevMembers) &&
+            nextMembers.toSet().difference(prevMembers.toSet()).hasOnly([request.auth.uid])
+          )
+        );
+    }
+
+    // 6a. rooms/{roomId}/messages/{msgId}
+    function canReadRoom(roomId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+        (
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.is_public == true ||
+          request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.member_ids ||
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.owner_id == request.auth.uid
+        );
+    }
+
+    function isRoomMemberOrOwner(roomId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+        (
+          request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.member_ids ||
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.owner_id == request.auth.uid
+        );
+    }
+
+    function isRoomOwner(roomId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+        get(/databases/$(database)/documents/rooms/$(roomId)).data.owner_id == request.auth.uid;
+    }
+
+    function isValidRoomMessage(roomId, msgId, data) {
+      return hasRequiredFields(data, ['room_id', 'sender_id', 'body']) &&
+        hasOnlyAllowedFields(data, [
+          'id',
+          'room_id',
+          'sender_id',
+          'sender_name',
+          'body',
+          'created_at',
+          'event_at'
+        ]) &&
+        isValidOptionalId(data, 'id', msgId) &&
+        data.room_id is string &&
+        data.room_id == roomId &&
+        isValidUidString(data.sender_id) &&
+        isValidNullableString(data, 'sender_name', 0, 80) &&
+        isValidString(data.body, 1, 10000) &&
+        isValidOptionalTimestampOrIso(data, 'created_at') &&
+        isValidOptionalTimestampOrIso(data, 'event_at');
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Public exact @handle lookup (no list/scraping; owner-managed writes)
+    match /handles/{handle} {
+      // Explicitly public single-document lookup for pre-signup availability check
+      allow get: if isValidHandle(handle);
+      allow list: if false;
+
+      // Firestore `create` atomically guarantees the document does not already exist
+      allow create: if isAuthenticated() &&
+        uidUnchanged() &&
+        request.resource.data.uid == request.auth.uid &&
+        isValidHandleDoc(handle, request.resource.data);
+
+      allow update: if isDocOwner() &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['uid', 'handle', 'created_at']) &&
+        isValidHandleDoc(handle, request.resource.data);
+
+      allow delete: if isDocOwner();
+    }
+
+    // 2. User profiles (authenticated peer read + bounded search; owner-only writes)
+    match /users/{uid} {
+      allow get: if isAuthenticated();
+      allow list: if isAuthenticated() &&
+        request.query.limit is int &&
+        request.query.limit > 0 &&
+        request.query.limit <= 25;
+
+      allow create: if isOwner(uid) &&
+        isValidUserProfile(uid, request.resource.data);
+
+      allow update: if isOwner(uid) &&
+        areImmutableFieldsUnchanged(['id', 'created_at']) &&
+        isValidUserProfile(uid, request.resource.data);
+
+      allow delete: if isOwner(uid);
+
+      // Private per-user subcollections (strictly owner-only)
+      match /settings/{docId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) &&
+          isValidUserSettings(request.resource.data);
+      }
+
+      match /blocked/{peerId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) &&
+          isValidBlockedDoc(peerId, request.resource.data);
+      }
+
+      match /linked_devices/{deviceId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) &&
+          isValidLinkedDevice(deviceId, request.resource.data);
+      }
+    }
+
+    // 3. Direct 1-on-1 conversations & messages
+    match /conversations/{convId} {
+      allow read: if isAuthenticated() &&
+        resource.data.participants is list &&
+        request.auth.uid in resource.data.participants;
+
+      allow create: if isAuthenticated() &&
+        isValidConversation(convId, request.resource.data) &&
+        request.auth.uid in request.resource.data.participants;
+
+      allow update: if isAuthenticated() &&
+        resource.data.participants is list &&
+        request.auth.uid in resource.data.participants &&
+        request.resource.data.participants == resource.data.participants &&
+        areImmutableFieldsUnchanged(['id', 'participants', 'created_at']) &&
+        isValidConversation(convId, request.resource.data);
+
+      // Prevent accidental chat loss
+      allow delete: if false;
+
+      match /messages/{msgId} {
+        allow read: if isConversationParticipant(convId);
+
+        allow create: if isConversationParticipant(convId) &&
+          request.resource.data.sender_id == request.auth.uid &&
+          request.resource.data.recipient_id in get(/databases/$(database)/documents/conversations/$(convId)).data.participants &&
+          isValidMessage(convId, msgId, request.resource.data);
+
+        allow update: if isConversationParticipant(convId) &&
+          areImmutableFieldsUnchanged([
+            'id',
+            'sender_id',
+            'recipient_id',
+            'conversation_id',
+            'client_msg_id',
+            'created_at'
+          ]) &&
+          isValidMessage(convId, msgId, request.resource.data) &&
+          (isValidMessageUpdateBySender() || isValidMessageUpdateByRecipient());
+
+        allow delete: if isConversationParticipant(convId) &&
+          resource.data.sender_id == request.auth.uid;
+      }
+    }
+
+    // 4. Ephemeral WebRTC call signaling
+    match /call_signals/{recipientUid}/events/{signalId} {
+      allow read, delete: if isOwner(recipientUid);
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.from_uid == request.auth.uid &&
+        isValidCallSignal(recipientUid, request.resource.data);
+
+      allow update: if false;
+    }
+
+    // 5. 24-hour user statuses
+    match /statuses/{statusId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.user_id == request.auth.uid &&
+        isValidStatus(statusId, request.resource.data);
+
+      allow update: if isAuthenticated() &&
+        resource.data.user_id == request.auth.uid &&
+        request.resource.data.user_id == resource.data.user_id &&
+        areImmutableFieldsUnchanged(['id', 'user_id', 'created_at']) &&
+        isValidStatus(statusId, request.resource.data);
+
+      allow delete: if isAuthenticated() &&
+        resource.data.user_id == request.auth.uid;
+    }
+
+    // 6. Groups, communities, channels & broadcasts
+    match /rooms/{roomId} {
+      allow read: if isAuthenticated() && (
+        resource.data.is_public == true ||
+        (resource.data.member_ids is list && request.auth.uid in resource.data.member_ids) ||
+        resource.data.owner_id == request.auth.uid
+      );
+
+      allow create: if isAuthenticated() &&
+        request.resource.data.owner_id == request.auth.uid &&
+        request.resource.data.member_ids is list &&
+        request.auth.uid in request.resource.data.member_ids &&
+        isValidRoom(roomId, request.resource.data);
+
+      allow update: if isAuthenticated() &&
+        areImmutableFieldsUnchanged(['id', 'kind', 'owner_id', 'created_at']) &&
+        isValidRoom(roomId, request.resource.data) &&
+        (
+          resource.data.owner_id == request.auth.uid ||
+          isSelfJoinPublicRoom()
+        );
+
+      allow delete: if isAuthenticated() &&
+        resource.data.owner_id == request.auth.uid;
+
+      match /messages/{msgId} {
+        allow read: if canReadRoom(roomId);
+
+        allow create: if isRoomMemberOrOwner(roomId) &&
+          request.resource.data.sender_id == request.auth.uid &&
+          isValidRoomMessage(roomId, msgId, request.resource.data);
+
+        allow update: if false;
+
+        allow delete: if isAuthenticated() &&
+          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+          (resource.data.sender_id == request.auth.uid || isRoomOwner(roomId));
+      }
+    }
+
+    // 7. Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
