@@ -660,6 +660,13 @@ class ChatService extends ChangeNotifier {
         .add(data);
   }
 
+  MessageModel _latestMsg(String convId, MessageModel fallback) {
+    final list = _messagesByConv[convId];
+    if (list == null) return fallback;
+    final idx = list.indexWhere((m) => m.id == fallback.id);
+    return idx != -1 ? list[idx] : fallback;
+  }
+
   Future<void> editMessage(
     String convId,
     MessageModel msg,
@@ -668,8 +675,9 @@ class ChatService extends ChangeNotifier {
     final peer = _peerByConv[convId];
     final clean = newText.trim();
     if (peer == null || clean.isEmpty) return;
+    final current = _latestMsg(convId, msg);
     final editedAt = DateTime.now();
-    final updated = msg.copyWith(text: clean, editedAt: editedAt);
+    final updated = current.copyWith(text: clean, editedAt: editedAt);
     _upsertMessage(updated, convId, peer);
     unawaited(_saveMessagesCache());
     if (_firebaseReady) {
@@ -677,7 +685,7 @@ class ChatService extends ChangeNotifier {
           .collection('conversations')
           .doc(convId)
           .collection('messages')
-          .doc(msg.id)
+          .doc(current.id)
           .update({
         'body': clean,
         'edited_at': editedAt.toUtc().toIso8601String(),
@@ -688,8 +696,9 @@ class ChatService extends ChangeNotifier {
   Future<void> deleteForEveryone(String convId, MessageModel msg) async {
     final peer = _peerByConv[convId];
     if (peer == null) return;
+    final current = _latestMsg(convId, msg);
     _upsertMessage(
-      msg.copyWith(text: '', deletedForEveryone: true),
+      current.copyWith(text: '', deletedForEveryone: true),
       convId,
       peer,
     );
@@ -699,7 +708,7 @@ class ChatService extends ChangeNotifier {
           .collection('conversations')
           .doc(convId)
           .collection('messages')
-          .doc(msg.id)
+          .doc(current.id)
           .update({'body': '', 'deleted_for_everyone': true});
     }
   }
@@ -713,20 +722,21 @@ class ChatService extends ChangeNotifier {
     final peer = _peerByConv[convId];
     if (me == null || peer == null) return;
 
-    final next = Map<String, String>.from(msg.reactions);
+    final current = _latestMsg(convId, msg);
+    final next = Map<String, String>.from(current.reactions);
     if (next[me.id] == emoji || emoji.trim().isEmpty) {
       next.remove(me.id);
     } else {
       next[me.id] = emoji;
     }
-    _upsertMessage(msg.copyWith(reactions: next), convId, peer);
+    _upsertMessage(current.copyWith(reactions: next), convId, peer);
     unawaited(_saveMessagesCache());
     if (_firebaseReady) {
       await _db
           .collection('conversations')
           .doc(convId)
           .collection('messages')
-          .doc(msg.id)
+          .doc(current.id)
           .update({'reactions': next});
     }
   }
@@ -734,15 +744,16 @@ class ChatService extends ChangeNotifier {
   Future<void> togglePin(String convId, MessageModel msg) async {
     final peer = _peerByConv[convId];
     if (peer == null) return;
-    final nextPinned = !msg.pinned;
-    _upsertMessage(msg.copyWith(pinned: nextPinned), convId, peer);
+    final current = _latestMsg(convId, msg);
+    final nextPinned = !current.pinned;
+    _upsertMessage(current.copyWith(pinned: nextPinned), convId, peer);
     unawaited(_saveMessagesCache());
     if (_firebaseReady) {
       await _db
           .collection('conversations')
           .doc(convId)
           .collection('messages')
-          .doc(msg.id)
+          .doc(current.id)
           .update({'pinned': nextPinned});
     }
   }

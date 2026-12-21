@@ -12,6 +12,7 @@ import 'package:hashchat_supabase/features/chat/models/message_model.dart';
 import 'package:hashchat_supabase/features/chat/screens/media_preview_screen.dart';
 import 'package:hashchat_supabase/features/chat/services/chat_service.dart';
 import 'package:hashchat_supabase/features/home/screens/home_shell_screen.dart';
+import 'package:hashchat_supabase/features/rooms/models/room_model.dart';
 import 'package:hashchat_supabase/features/settings/models/app_settings_model.dart';
 import 'package:hashchat_supabase/features/settings/services/settings_service.dart';
 import 'package:hashchat_supabase/features/status/models/status_model.dart';
@@ -333,5 +334,75 @@ void main() {
       deps.chatService.exportConversationText('conv_1'),
       contains('HashChat Export'),
     );
+  });
+
+  test('Integration: deterministic convId, full message CRUD, Status & Rooms',
+      () async {
+    expect(
+      ChatService.deterministicConvId('uid_b', 'uid_a'),
+      ChatService.deterministicConvId('uid_a', 'uid_b'),
+    );
+
+    final deps = HashChatSupabaseDependencies(usePersistentAuth: false);
+    addTearDown(deps.dispose);
+
+    final signedUp = await deps.authService.signUp(
+      handle: 'qa_tester',
+      displayName: 'QA Tester',
+      password: 'password123',
+      avatarColor: '#4E1380',
+    );
+    expect(signedUp, true);
+
+    const peer = PeerUser(
+      id: 'peer_qa',
+      handle: 'peer_qa',
+      displayName: 'Peer QA',
+      about: '',
+      avatarColor: '#000000',
+    );
+    final conv = await deps.chatService.startDirectChat(peer);
+    await deps.chatService.sendMessage(
+      convId: conv.id,
+      peer: peer,
+      text: 'Initial message',
+    );
+    var msgs = deps.chatService.messagesFor(conv.id);
+    expect(msgs.length, 1);
+
+    // Edit, react, pin, star, delete for everyone
+    await deps.chatService.editMessage(conv.id, msgs.first, 'Edited message');
+    msgs = deps.chatService.messagesFor(conv.id);
+    expect(msgs.first.text, 'Edited message');
+    expect(msgs.first.editedAt, isNotNull);
+
+    await deps.chatService.toggleReaction(conv.id, msgs.first, '💜');
+    await deps.chatService.togglePin(conv.id, msgs.first);
+    await deps.chatService.toggleStar(conv.id, msgs.first);
+    msgs = deps.chatService.messagesFor(conv.id);
+    expect(msgs.first.reactions.values.contains('💜'), true);
+    expect(msgs.first.pinned, true);
+    expect(msgs.first.starred, true);
+
+    await deps.chatService.deleteForEveryone(conv.id, msgs.first);
+    expect(deps.chatService.messagesFor(conv.id).first.deletedForEveryone, true);
+
+    // Status post & delete
+    await deps.statusService.postStatus(
+      kind: StatusMediaKind.text,
+      caption: 'QA 24h status',
+    );
+    final myStatuses = deps.statusService.myStatuses(deps.authService.currentUser!.id);
+    expect(myStatuses.length, 1);
+    await deps.statusService.deleteStatus(myStatuses.first);
+    expect(deps.statusService.myStatuses(deps.authService.currentUser!.id), isEmpty);
+
+    // Room create & message send
+    final room = await deps.roomService.createRoom(
+      kind: RoomKind.channel,
+      title: 'QA Channel',
+    );
+    await deps.roomService.sendRoomMessage(roomId: room.id, body: 'Hello room');
+    expect(deps.roomService.messagesFor(room.id).length, 1);
   });
 }

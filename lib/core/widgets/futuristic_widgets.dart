@@ -21,8 +21,8 @@ class FuturisticAmbientBackground extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = baseColor ??
         (isDark ? AppColors.darkBackground : AppColors.lightBackground);
-    final amethystAlpha = (isDark ? 0.20 : 0.06) * intensity;
-    final mistAlpha = (isDark ? 0.10 : 0.05) * intensity;
+    final amethystAlpha = (isDark ? 0.18 : 0.055) * intensity;
+    final mistAlpha = (isDark ? 0.09 : 0.045) * intensity;
 
     return ColoredBox(
       color: bg,
@@ -30,38 +30,42 @@ class FuturisticAmbientBackground extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           Positioned(
-            top: -130,
-            left: -100,
+            top: -140,
+            left: -110,
             child: IgnorePointer(
-              child: Container(
-                width: 340,
-                height: 340,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      AppColors.purpleBright.withValues(alpha: amethystAlpha),
-                      Colors.transparent,
-                    ],
+              child: RepaintBoundary(
+                child: Container(
+                  width: 360,
+                  height: 360,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        AppColors.purpleBright.withValues(alpha: amethystAlpha),
+                        Colors.transparent,
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
           Positioned(
-            bottom: -140,
-            right: -90,
+            bottom: -150,
+            right: -100,
             child: IgnorePointer(
-              child: Container(
-                width: 320,
-                height: 320,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      AppColors.cyberCyan.withValues(alpha: mistAlpha),
-                      Colors.transparent,
-                    ],
+              child: RepaintBoundary(
+                child: Container(
+                  width: 340,
+                  height: 340,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        AppColors.cyberCyan.withValues(alpha: mistAlpha),
+                        Colors.transparent,
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -74,15 +78,16 @@ class FuturisticAmbientBackground extends StatelessWidget {
   }
 }
 
-/// Pure borderless frosted glass surface with soft ambient elevation.
+/// Pure borderless optical frosted glass surface with soft specular sheen
+/// and multi-layered ambient depth (no harsh outline).
 class GlassSurface extends StatelessWidget {
   const GlassSurface({
     super.key,
     required this.child,
-    this.borderRadius = 24,
+    this.borderRadius = 26,
     this.padding,
     this.margin,
-    this.blurSigma = 20,
+    this.blurSigma = 22,
     this.gilded = false,
   });
 
@@ -96,9 +101,12 @@ class GlassSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark
-        ? AppColors.darkSurface.withValues(alpha: 0.86)
-        : AppColors.white.withValues(alpha: 0.92);
+    final topColor = isDark
+        ? AppColors.darkCard.withValues(alpha: 0.88)
+        : AppColors.white.withValues(alpha: 0.94);
+    final bottomColor = isDark
+        ? AppColors.darkSurface.withValues(alpha: 0.80)
+        : AppColors.lightCard.withValues(alpha: 0.86);
 
     return Container(
       margin: margin,
@@ -107,9 +115,14 @@ class GlassSurface extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: (isDark ? AppColors.black : AppColors.purplePrimary)
-                .withValues(alpha: isDark ? 0.42 : 0.08),
-            blurRadius: 26,
-            offset: const Offset(0, 10),
+                .withValues(alpha: isDark ? 0.44 : 0.08),
+            blurRadius: 28,
+            offset: const Offset(0, 12),
+          ),
+          BoxShadow(
+            color: AppColors.black.withValues(alpha: isDark ? 0.24 : 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
@@ -120,7 +133,11 @@ class GlassSurface extends StatelessWidget {
           child: Container(
             padding: padding,
             decoration: BoxDecoration(
-              color: surface,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [topColor, bottomColor],
+              ),
               borderRadius: BorderRadius.circular(borderRadius),
             ),
             child: child,
@@ -131,9 +148,9 @@ class GlassSurface extends StatelessWidget {
   }
 }
 
-/// Pure borderless elevated card wrapped in Material so ListTile ink splashes
-/// always render cleanly with zero outline clutter.
-class LuxuryCard extends StatelessWidget {
+/// Pure borderless elevated card with subtle desktop hover micro-lift,
+/// wrapped in Material so ListTile ink splashes always render cleanly.
+class LuxuryCard extends StatefulWidget {
   const LuxuryCard({
     super.key,
     required this.child,
@@ -152,48 +169,68 @@ class LuxuryCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<LuxuryCard> createState() => _LuxuryCardState();
+}
+
+class _LuxuryCardState extends State<LuxuryCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final fill = isDark ? AppColors.darkCard : AppColors.lightCard;
+    final interactive = widget.onTap != null;
 
-    final content = padding != null
-        ? Padding(padding: padding!, child: child)
-        : child;
+    final content = widget.padding != null
+        ? Padding(padding: widget.padding!, child: widget.child)
+        : widget.child;
 
-    return Container(
-      margin: margin,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(borderRadius),
-        boxShadow: [
-          BoxShadow(
-            color: (isDark ? AppColors.black : AppColors.purplePrimary)
-                .withValues(alpha: isDark ? 0.34 : 0.06),
-            blurRadius: gilded ? 24 : 18,
-            offset: const Offset(0, 7),
-          ),
-        ],
-      ),
-      child: Material(
-        color: fill,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(borderRadius),
+    return MouseRegion(
+      onEnter: interactive ? (_) => setState(() => _hovered = true) : null,
+      onExit: interactive ? (_) => setState(() => _hovered = false) : null,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        margin: widget.margin,
+        transform: Matrix4.translationValues(0, _hovered ? -1.5 : 0, 0),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(widget.borderRadius),
+          boxShadow: [
+            BoxShadow(
+              color: (isDark ? AppColors.black : AppColors.purplePrimary)
+                  .withValues(
+                alpha: _hovered
+                    ? (isDark ? 0.44 : 0.10)
+                    : (isDark ? 0.32 : 0.055),
+              ),
+              blurRadius: _hovered ? 26 : (widget.gilded ? 22 : 16),
+              offset: Offset(0, _hovered ? 10 : 6),
+            ),
+          ],
         ),
-        clipBehavior: Clip.antiAlias,
-        child: onTap != null
-            ? InkWell(onTap: onTap, child: content)
-            : content,
+        child: Material(
+          color: fill,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: widget.onTap != null
+              ? InkWell(onTap: widget.onTap, child: content)
+              : content,
+        ),
       ),
     );
   }
 }
 
-/// Finite, pumpAndSettle-safe staggered entrance animation (fade + smooth rise).
+/// 60fps accessible staggered entrance animation (respects reduced motion,
+/// uses easeOutExpo, and is 100% pumpAndSettle-safe).
 class LuxuryEntrance extends StatelessWidget {
   const LuxuryEntrance({
     super.key,
     required this.child,
     this.delayMs = 0,
-    this.offsetY = 14,
+    this.offsetY = 10,
   });
 
   final Widget child;
@@ -202,10 +239,13 @@ class LuxuryEntrance extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totalMs = 320 + delayMs.clamp(0, 260);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+    final totalMs = 300 + delayMs.clamp(0, 220);
     return TweenAnimationBuilder<double>(
       duration: Duration(milliseconds: totalMs),
-      curve: Curves.easeOutCubic,
+      curve: Curves.easeOutExpo,
       tween: Tween(begin: 0.0, end: 1.0),
       builder: (_, value, child) => Opacity(
         opacity: value.clamp(0.0, 1.0),
@@ -219,7 +259,8 @@ class LuxuryEntrance extends StatelessWidget {
   }
 }
 
-/// Borderless tactile luxury button with press-scale physics and ambient glow.
+/// Borderless tactile luxury button with hover elevation, press-scale physics
+/// (0.975), and smooth ambient glow.
 class LuxuryButton extends StatefulWidget {
   const LuxuryButton({
     super.key,
@@ -246,6 +287,7 @@ class LuxuryButton extends StatefulWidget {
 
 class _LuxuryButtonState extends State<LuxuryButton> {
   bool _pressed = false;
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
@@ -258,16 +300,18 @@ class _LuxuryButtonState extends State<LuxuryButton> {
     if (widget.outlined) {
       fgColor = isDark ? AppColors.darkTextPrimary : AppColors.purplePrimary;
       decoration = BoxDecoration(
-        color: isDark
-            ? AppColors.darkCard
-            : AppColors.white,
+        color: isDark ? AppColors.darkCard : AppColors.white,
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
             color: (isDark ? AppColors.black : AppColors.purplePrimary)
-                .withValues(alpha: isDark ? 0.30 : 0.07),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
+                .withValues(
+              alpha: _hovered
+                  ? (isDark ? 0.38 : 0.11)
+                  : (isDark ? 0.28 : 0.065),
+            ),
+            blurRadius: _hovered ? 22 : 16,
+            offset: Offset(0, _hovered ? 8 : 5),
           ),
         ],
       );
@@ -276,7 +320,7 @@ class _LuxuryButtonState extends State<LuxuryButton> {
       decoration = BoxDecoration(
         gradient: isDark
             ? const LinearGradient(
-                colors: [Color(0xFFFFFFFF), Color(0xFFE9E4F5)],
+                colors: [Color(0xFFFFFFFF), Color(0xFFEAE5F6)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               )
@@ -288,9 +332,11 @@ class _LuxuryButtonState extends State<LuxuryButton> {
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: AppColors.black.withValues(alpha: isDark ? 0.28 : 0.18),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
+            color: AppColors.black.withValues(
+              alpha: _hovered ? (isDark ? 0.36 : 0.24) : (isDark ? 0.26 : 0.16),
+            ),
+            blurRadius: _hovered ? 22 : 16,
+            offset: Offset(0, _hovered ? 9 : 7),
           ),
         ],
       );
@@ -301,65 +347,73 @@ class _LuxuryButtonState extends State<LuxuryButton> {
         borderRadius: BorderRadius.circular(18),
         boxShadow: [
           BoxShadow(
-            color: AppColors.purplePrimary.withValues(alpha: 0.38),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+            color: AppColors.purplePrimary
+                .withValues(alpha: _hovered ? 0.46 : 0.34),
+            blurRadius: _hovered ? 26 : 18,
+            offset: Offset(0, _hovered ? 10 : 7),
           ),
         ],
       );
     }
 
-    return AnimatedScale(
-      scale: _pressed ? 0.97 : 1.0,
-      duration: const Duration(milliseconds: 110),
-      curve: Curves.easeOut,
-      child: Opacity(
-        opacity: enabled ? 1.0 : 0.55,
-        child: Container(
-          height: widget.height,
-          decoration: decoration,
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(18),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: enabled ? widget.onPressed : null,
-              onHighlightChanged: (v) {
-                if (mounted) setState(() => _pressed = v);
-              },
-              child: Center(
-                child: widget.loading
-                    ? SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.3,
-                          color: fgColor,
-                        ),
-                      )
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (widget.icon != null) ...[
-                            Icon(widget.icon, size: 19, color: fgColor),
-                            const SizedBox(width: 9),
-                          ],
-                          Flexible(
-                            child: Text(
-                              widget.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: AppTheme.bodyFont,
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.15,
-                                color: fgColor,
+    return MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
+      onExit: enabled ? (_) => setState(() => _hovered = false) : null,
+      child: AnimatedScale(
+        scale: _pressed ? 0.975 : (_hovered ? 1.008 : 1.0),
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOutCubic,
+        child: Opacity(
+          opacity: enabled ? 1.0 : 0.55,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            height: widget.height,
+            decoration: decoration,
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: enabled ? widget.onPressed : null,
+                onHighlightChanged: (v) {
+                  if (mounted) setState(() => _pressed = v);
+                },
+                child: Center(
+                  child: widget.loading
+                      ? SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.3,
+                            color: fgColor,
+                          ),
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.icon != null) ...[
+                              Icon(widget.icon, size: 19, color: fgColor),
+                              const SizedBox(width: 9),
+                            ],
+                            Flexible(
+                              child: Text(
+                                widget.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontFamily: AppTheme.bodyFont,
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.1,
+                                  color: fgColor,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
+                ),
               ),
             ),
           ),
@@ -511,27 +565,29 @@ class PulseOnlineDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dot = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppColors.onlineDot,
+        shape: BoxShape.circle,
+        border: Border.all(color: borderColor, width: 2),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.onlineDot.withValues(alpha: 0.55),
+            blurRadius: 8,
+            spreadRadius: 1,
+          ),
+        ],
+      ),
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return dot;
     return TweenAnimationBuilder<double>(
-      duration: const Duration(milliseconds: 450),
+      duration: const Duration(milliseconds: 380),
       curve: Curves.easeOutBack,
       tween: Tween(begin: 0.5, end: 1.0),
       builder: (_, scale, child) => Transform.scale(scale: scale, child: child),
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: AppColors.onlineDot,
-          shape: BoxShape.circle,
-          border: Border.all(color: borderColor, width: 2),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.onlineDot.withValues(alpha: 0.55),
-              blurRadius: 8,
-              spreadRadius: 1,
-            ),
-          ],
-        ),
-      ),
+      child: dot,
     );
   }
 }

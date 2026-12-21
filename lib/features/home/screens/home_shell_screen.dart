@@ -429,42 +429,51 @@ class _HomeShellScreenState extends State<HomeShellScreen> {
                   },
                 ),
               Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 240),
-                  switchInCurve: Curves.easeOutCubic,
-                  transitionBuilder: (child, anim) => FadeTransition(
-                    opacity: anim,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.02),
-                        end: Offset.zero,
-                      ).animate(anim),
-                      child: child,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 880),
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      switchInCurve: Curves.easeOutExpo,
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.015),
+                            end: Offset.zero,
+                          ).animate(anim),
+                          child: child,
+                        ),
+                      ),
+                      child: switch (_tabIndex) {
+                        1 => const UpdatesTabScreen(key: ValueKey('updates_tab')),
+                        2 => const CommunitiesTabScreen(
+                            key: ValueKey('communities_tab'),
+                          ),
+                        3 => const CallsHistoryScreen(key: ValueKey('calls_tab')),
+                        4 => const SettingsMainScreen(
+                            key: ValueKey('settings_tab'),
+                            embedded: true,
+                          ),
+                        _ => const ChatsListScreen(key: ValueKey('chats_tab')),
+                      },
                     ),
                   ),
-                  child: switch (_tabIndex) {
-                    1 => const UpdatesTabScreen(key: ValueKey('updates_tab')),
-                    2 => const CommunitiesTabScreen(
-                        key: ValueKey('communities_tab'),
-                      ),
-                    3 => const CallsHistoryScreen(key: ValueKey('calls_tab')),
-                    4 => const SettingsMainScreen(
-                        key: ValueKey('settings_tab'),
-                        embedded: true,
-                      ),
-                    _ => const ChatsListScreen(key: ValueKey('chats_tab')),
-                  },
                 ),
               ),
             ],
           ),
           bottomNavigationBar: SafeArea(
             top: false,
-            child: GlassSurface(
-              margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              borderRadius: 26,
-              gilded: true,
-              child: NavigationBar(
+            child: Center(
+              heightFactor: 1.0,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 540),
+                child: GlassSurface(
+                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                  borderRadius: 26,
+                  gilded: true,
+                  child: NavigationBar(
                 height: 64,
                 backgroundColor: Colors.transparent,
                 selectedIndex: _tabIndex,
@@ -504,6 +513,8 @@ class _HomeShellScreenState extends State<HomeShellScreen> {
                 ],
               ),
             ),
+          ),
+          ),
           ),
           floatingActionButton: _tabIndex == 4
               ? null
