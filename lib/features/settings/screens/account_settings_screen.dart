@@ -97,7 +97,7 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
         content: Text(
           'Display Name: ${user?.displayName ?? ''}\n'
           'Handle: @${user?.handle ?? ''}\n'
-          'Mode: Standalone Frontend\n'
+          'Backend: Firebase Cloud (hashchat-app-live)\n'
           'Persistent Session: Active\n'
           'Language: ${deps.settingsService.settings.appLanguage}',
         ),
@@ -113,12 +113,28 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
 
   Future<void> _confirmDeleteAccount() async {
     final deps = AppScope.of(context);
+    final pwdCtrl = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Sign out & remove device data?'),
-        content: const Text(
-          'This will clear local session caches on this device and sign you out of HashChat.',
+        title: const Text('Permanently delete account?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'This permanently deletes your @handle, profile, and Firebase Auth account. Enter your password to confirm:',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: pwdCtrl,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Current password',
+                prefixIcon: Icon(Icons.lock_outline_rounded),
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -127,23 +143,37 @@ class _AccountSettingsScreenState extends State<AccountSettingsScreen> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.purplePrimary,
+              backgroundColor: AppColors.danger,
               foregroundColor: AppColors.white,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Confirm'),
+            child: const Text('Delete Forever'),
           ),
         ],
       ),
     );
-    if (ok == true) {
-      await deps.chatService.clearMemory();
-      deps.settingsService.clearMemory();
-      deps.statusService.clearMemory();
-      deps.roomService.clearMemory();
-      await deps.authService.logout();
-      if (mounted) {
-        Navigator.of(context).popUntil((r) => r.isFirst);
+    final pwd = pwdCtrl.text;
+    pwdCtrl.dispose();
+    if (ok == true && pwd.isNotEmpty) {
+      final deleted = await deps.authService.deleteAccount(currentPassword: pwd);
+      if (!mounted) return;
+      if (deleted) {
+        await deps.chatService.clearMemory();
+        deps.settingsService.clearMemory();
+        deps.statusService.clearMemory();
+        deps.roomService.clearMemory();
+        if (mounted) {
+          Navigator.of(context).popUntil((r) => r.isFirst);
+        }
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              deps.authService.errorMessage ?? 'Could not delete account',
+            ),
+            backgroundColor: AppColors.danger,
+          ),
+        );
       }
     }
   }

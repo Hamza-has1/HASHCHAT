@@ -46,6 +46,7 @@ class ChatService extends ChangeNotifier {
   final Map<String, PeerUser> _peerByConv = {};
   final Map<String, bool> _typingByConv = {};
   final Map<String, String> _draftsByConv = {};
+  final List<({String convId, PeerUser peer, MessageModel msg})> _pendingOutbox = [];
   final Set<String> _starredIds = {};
   String? _activeConvId;
   bool _loadingChats = false;
@@ -74,7 +75,7 @@ class ChatService extends ChangeNotifier {
   List<ConversationModel> get conversations => _conversations;
   bool get isLoadingChats => _loadingChats;
   String? get activeConversationId => _activeConvId;
-  int get pendingOutboxCount => 0;
+  int get pendingOutboxCount => _pendingOutbox.length;
 
   List<MessageModel> messagesFor(String convId) {
     final list = _messagesByConv[convId] ?? const [];
@@ -343,6 +344,25 @@ class ChatService extends ChangeNotifier {
 
   void markAppBackgrounded() {}
 
+  Future<void> flushPendingOutbox() async {
+    if (_pendingOutbox.isEmpty || !_firebaseReady) return;
+    final items = List.of(_pendingOutbox);
+    for (final item in items) {
+      try {
+        await _persistMessageToFirestore(item.convId, item.peer, item.msg);
+        _pendingOutbox.removeWhere((e) => e.msg.id == item.msg.id);
+        _upsertMessage(
+          item.msg.copyWith(isPending: false, deliveredAt: DateTime.now()),
+          item.convId,
+          item.peer,
+        );
+      } catch (_) {
+        // Keep in outbox until next network recovery
+      }
+    }
+    notifyListeners();
+  }
+
   Future<void> onNetworkRestored() async {
     final uid = authService.currentUser?.id;
     if (_firebaseReady && uid != null) {
@@ -351,6 +371,7 @@ class ChatService extends ChangeNotifier {
       if (_activeConvId != null) {
         _subscribeMessages(_activeConvId!);
       }
+      await flushPendingOutbox();
     }
   }
 
@@ -613,7 +634,13 @@ class ChatService extends ChangeNotifier {
     );
     _upsertMessage(msg, convId, peer);
     unawaited(_saveMessagesCache());
-    await _persistMessageToFirestore(convId, peer, msg);
+    try {
+      await _persistMessageToFirestore(convId, peer, msg);
+    } catch (_) {
+      final queued = msg.copyWith(isPending: true);
+      _pendingOutbox.add((convId: convId, peer: peer, msg: queued));
+      _upsertMessage(queued, convId, peer);
+    }
   }
 
   Future<void> consumeViewOnceMessage(String convId, MessageModel msg) async {

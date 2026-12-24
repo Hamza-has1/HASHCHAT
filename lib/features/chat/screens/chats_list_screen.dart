@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:hashchat_supabase/core/app_scope.dart';
 import 'package:hashchat_supabase/core/theme/app_colors.dart';
 import 'package:hashchat_supabase/core/widgets/user_avatar.dart';
@@ -563,6 +564,29 @@ class _ChatsListScreenState extends State<ChatsListScreen> {
                                       ),
                                       icon: const Icon(Icons.search_rounded),
                                       label: const Text('Find @handle'),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    OutlinedButton.icon(
+                                      onPressed: () {
+                                        final myHandle =
+                                            deps.authService.currentUser?.handle ??
+                                                '';
+                                        final invite =
+                                            'Join me on HashChat: https://hashchat-app-live.web.app (search @$myHandle)';
+                                        Clipboard.setData(
+                                          ClipboardData(text: invite),
+                                        );
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content: Text(
+                                              'Invite link & @handle copied',
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      icon: const Icon(Icons.share_rounded),
+                                      label: const Text('Share My Invite Link'),
                                     ),
                                   ],
                                 ),

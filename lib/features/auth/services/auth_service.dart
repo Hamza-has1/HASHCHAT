@@ -512,6 +512,50 @@ class AuthService extends ChangeNotifier {
     return true;
   }
 
+  Future<bool> deleteAccount({required String currentPassword}) async {
+    final user = _currentUser;
+    if (user == null) return false;
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      if (_firebaseReady && _auth.currentUser != null) {
+        final fbUser = _auth.currentUser!;
+        final cred = fb_auth.EmailAuthProvider.credential(
+          email: fbUser.email ?? _handleToEmail(user.handle),
+          password: currentPassword,
+        );
+        await fbUser.reauthenticateWithCredential(cred);
+        final batch = _db.batch();
+        batch.delete(_db.collection('handles').doc(user.handle));
+        batch.delete(_db.collection('users').doc(user.id));
+        await batch.commit();
+        await fbUser.delete();
+      } else {
+        final accounts = await _loadAccounts();
+        final record = accounts[user.handle];
+        if (record == null || record['password']?.toString() != currentPassword) {
+          _errorMessage = 'Current password does not match';
+          return false;
+        }
+        accounts.remove(user.handle);
+        await _saveAccounts(accounts);
+      }
+      _currentUser = null;
+      await _clearCachedUser();
+      return true;
+    } on fb_auth.FirebaseAuthException catch (e) {
+      _errorMessage = e.message ?? 'Could not delete account';
+      return false;
+    } catch (e) {
+      _errorMessage = 'Could not delete account: $e';
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> logout() async {
     final uid = _currentUser?.id;
     if (_firebaseReady && uid != null && _auth.currentUser != null) {

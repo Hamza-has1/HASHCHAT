@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -597,47 +598,62 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
   }
 
   Future<void> _openDocumentCreator() async {
-    final nameCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Share Document'),
-        content: TextField(
-          controller: nameCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Document file name',
-            hintText: 'e.g. Report.pdf',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Send'),
-          ),
-        ],
-      ),
-    );
-    if (ok == true && nameCtrl.text.trim().isNotEmpty && mounted) {
+    try {
+      final files = await FilePicker.pickFiles();
+      if (files.isEmpty || !mounted) return;
+      final picked = files.first;
+      final name = picked.name;
+      final ext = (picked.extension ?? (name.contains('.') ? name.split('.').last : 'FILE')).toUpperCase();
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      final sizeKb = bytes.length / 1024;
+      final fileSize = sizeKb >= 1024
+          ? '${(sizeKb / 1024).toStringAsFixed(1)} MB'
+          : '${sizeKb.toStringAsFixed(0)} KB';
+
+      setState(() => _sendingMedia = true);
       final deps = AppScope.of(context);
       final peer =
           deps.chatService.peerForConversation(widget.conversationId) ??
               widget.initialPeer;
-      final name = nameCtrl.text.trim();
-      final ext = name.contains('.') ? name.split('.').last : 'FILE';
+      String? mediaUrl;
+      String? storagePath;
+      if (bytes.isNotEmpty) {
+        try {
+          final uploaded = await deps.mediaService.uploadBytes(
+            bytes: bytes,
+            folder: 'chat_media/${widget.conversationId}',
+            ext: ext.toLowerCase(),
+            contentType: 'application/octet-stream',
+          );
+          mediaUrl = uploaded.signedUrl;
+          storagePath = uploaded.storagePath;
+        } catch (_) {}
+      }
+
       await deps.chatService.sendFeatureMessage(
         convId: widget.conversationId,
         peer: peer,
         kind: MessageKind.document,
         text: name,
-        metadata: {'fileName': name, 'fileSize': '', 'ext': ext},
+        metadata: {
+          'fileName': name,
+          'fileSize': fileSize,
+          'ext': ext,
+          'url': ?mediaUrl,
+          'storagePath': ?storagePath,
+        },
       );
       _scrollToBottom();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not pick file: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sendingMedia = false);
     }
-    nameCtrl.dispose();
   }
 
   Future<void> _sendLocation({required bool live}) async {

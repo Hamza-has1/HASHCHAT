@@ -82,6 +82,57 @@ class _AppInfoScreenState extends State<AppInfoScreen> {
                   : AppColors.lightTextSecondary,
             ),
           ),
+          const SizedBox(height: 24),
+          ListTile(
+            leading: const Icon(Icons.privacy_tip_outlined),
+            title: const Text('Privacy Policy'),
+            subtitle: const Text('How HashChat protects your @handle & messages'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Privacy Policy'),
+                content: const SingleChildScrollView(
+                  child: Text(
+                    'HashChat requires only a unique @handle and password — no phone number or personal email is collected. '
+                    'Messages, statuses, and media are protected by Firebase Authentication and Cloud Firestore Security Rules. '
+                    'You can permanently delete your account and @handle at any time from Settings → Account.',
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.gavel_rounded),
+            title: const Text('Terms of Service'),
+            subtitle: const Text('Community guidelines & acceptable use'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Terms of Service'),
+                content: const SingleChildScrollView(
+                  child: Text(
+                    'By using HashChat, you agree not to send spam, abuse, or unlawful content. '
+                    'Users may block or report abusive @handles at any time. '
+                    '24-hour Status updates expire automatically after 24 hours.',
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
