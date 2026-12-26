@@ -1490,36 +1490,81 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> {
                                 );
                               },
                             );
-                            if (!showDateHeader) return bubble;
+                            final firstUnreadIdx = displayed.indexWhere(
+                              (m) => m.recipientId == meId && m.readAt == null,
+                            );
+                            final showUnreadBanner =
+                                firstUnreadIdx != -1 && msgIdx == firstUnreadIdx;
+                            final unreadRemaining = showUnreadBanner
+                                ? displayed
+                                    .skip(firstUnreadIdx)
+                                    .where((m) =>
+                                        m.recipientId == meId && m.readAt == null)
+                                    .length
+                                : 0;
+                            if (!showDateHeader && !showUnreadBanner) {
+                              return bubble;
+                            }
                             return Column(
                               children: [
-                                Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 10),
-                                  child: Container(
+                                if (showDateHeader)
+                                  Padding(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 5,
+                                      vertical: 10,
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: isDark
-                                          ? AppColors.darkCard
-                                          : AppColors.white
-                                              .withValues(alpha: 0.9),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      _dateLabel(msg.createdAt),
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
                                         color: isDark
-                                            ? AppColors.darkTextSecondary
-                                            : AppColors.lightTextSecondary,
+                                            ? AppColors.darkCard
+                                            : AppColors.white
+                                                .withValues(alpha: 0.9),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        _dateLabel(msg.createdAt),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: isDark
+                                              ? AppColors.darkTextSecondary
+                                              : AppColors.lightTextSecondary,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
+                                if (showUnreadBanner)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 6,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.purplePrimary
+                                            .withValues(alpha: 0.14),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        '$unreadRemaining Unread Message${unreadRemaining == 1 ? '' : 's'}',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: isDark
+                                              ? AppColors.purpleSoft
+                                              : AppColors.purplePrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 bubble,
                               ],
                             );

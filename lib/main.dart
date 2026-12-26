@@ -128,7 +128,13 @@ class _HashChatSupabaseAppState extends State<HashChatSupabaseApp>
       if (restored && _deps.authService.currentUser != null) {
         final uid = _deps.authService.currentUser!.id;
         _deps.settingsService.seedInitial(_deps.authService.initialSettings);
-        unawaited(_deps.settingsService.loadFromServer(uid));
+        await _deps.settingsService.loadFromServer(uid);
+        unawaited(
+          _deps.notificationService.setSecureScreen(
+            _deps.settingsService.settings.securityNotifications,
+          ),
+        );
+        unawaited(_deps.fcmService.initializeForUser(uid));
         unawaited(_deps.chatService.startSession());
         unawaited(_deps.statusService.initialize());
         unawaited(_deps.roomService.initialize());

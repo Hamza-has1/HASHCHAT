@@ -54,6 +54,7 @@ dependencies:
   cloud_firestore: ^7.3.0
   firebase_storage: ^14.2.0
   file_picker: ^13.6.3
+  firebase_messaging: ^17.2.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

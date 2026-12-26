@@ -1,0 +1,15 @@
+{
+  "name": "hashchat-functions",
+  "description": "Firebase Cloud Functions for HashChat push notifications, incoming call rings, and 24h status cleanup",
+  "scripts": {
+    "deploy": "firebase deploy --only functions"
+  },
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^12.6.0",
+    "firebase-functions": "^6.0.1"
+  }
+}

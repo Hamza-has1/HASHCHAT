@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -82,6 +83,19 @@ class MainActivity : FlutterActivity() {
                                 startService(intent)
                             }
                         } catch (_: Throwable) {}
+                        result.success(true)
+                    }
+                    "setSecureScreen" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        mainHandler.post {
+                            try {
+                                if (enabled) {
+                                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                                } else {
+                                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                                }
+                            } catch (_: Throwable) {}
+                        }
                         result.success(true)
                     }
                     else -> result.notImplemented()

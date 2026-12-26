@@ -39,6 +39,7 @@ class ChatService extends ChangeNotifier {
   static const String callSignalPrefix = '__HC_CALL_SIG__:';
   static const String _kMsgCacheKey = 'hc_messages_cache_v4';
   static const String _kConvCacheKey = 'hc_conversations_cache_v2';
+  static const String _kOutboxCacheKey = 'hc_pending_outbox_v1';
   static final _rng = Random.secure();
 
   List<ConversationModel> _conversations = [];
@@ -121,6 +122,7 @@ class ChatService extends ChangeNotifier {
   Future<void> preloadLocalCaches() async {
     await _loadConversationsCache();
     await _loadMessagesCache();
+    await _loadPendingOutbox();
   }
 
   Future<void> startSession() async {
@@ -284,6 +286,18 @@ class ChatService extends ChangeNotifier {
             unawaited(
               doc.reference.update({'delivered_at': nowIso}).catchError((_) {}),
             );
+            if (!isAppInForeground || _activeConvId != convId) {
+              final peer = _peerByConv[convId];
+              unawaited(
+                notificationService?.showMessageNotification(
+                      conversationId: convId,
+                      senderId: msg.senderId,
+                      senderName: peer?.displayName ?? 'HashChat',
+                      messageText: msg.listPreviewText,
+                    ) ??
+                    Future.value(),
+              );
+            }
           }
         }
 
@@ -344,9 +358,66 @@ class ChatService extends ChangeNotifier {
 
   void markAppBackgrounded() {}
 
+  Future<void> _savePendingOutbox() async {
+    if (!usePersistentStorage) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = _pendingOutbox.map((item) {
+        return {
+          'convId': item.convId,
+          'peer': item.peer.toJson(),
+          'msg': _encodeMessageRow(item.msg),
+        };
+      }).toList();
+      await prefs.setString(_kOutboxCacheKey, jsonEncode(encoded));
+    } catch (_) {}
+  }
+
+  Future<void> _loadPendingOutbox() async {
+    if (!usePersistentStorage) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kOutboxCacheKey);
+      if (raw == null || raw.isEmpty) return;
+      final list = jsonDecode(raw) as List;
+      _pendingOutbox.clear();
+      for (final item in list) {
+        final map = Map<String, dynamic>.from(item as Map);
+        final convId = map['convId']?.toString() ?? '';
+        if (convId.isEmpty) continue;
+        final peer = PeerUser.fromJson(
+          Map<String, dynamic>.from(map['peer'] as Map),
+        );
+        final msg = _decodeRow(
+          Map<String, dynamic>.from(map['msg'] as Map),
+        ).copyWith(isPending: true);
+        _pendingOutbox.add((convId: convId, peer: peer, msg: msg));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> retryPendingMessage(String msgId) async {
+    final idx = _pendingOutbox.indexWhere((e) => e.msg.id == msgId);
+    if (idx == -1) return;
+    final item = _pendingOutbox[idx];
+    if (!_firebaseReady) return;
+    try {
+      await _persistMessageToFirestore(item.convId, item.peer, item.msg);
+      _pendingOutbox.removeAt(idx);
+      unawaited(_savePendingOutbox());
+      _upsertMessage(
+        item.msg.copyWith(isPending: false, deliveredAt: DateTime.now()),
+        item.convId,
+        item.peer,
+      );
+      unawaited(_saveMessagesCache());
+    } catch (_) {}
+  }
+
   Future<void> flushPendingOutbox() async {
     if (_pendingOutbox.isEmpty || !_firebaseReady) return;
     final items = List.of(_pendingOutbox);
+    var changed = false;
     for (final item in items) {
       try {
         await _persistMessageToFirestore(item.convId, item.peer, item.msg);
@@ -356,11 +427,16 @@ class ChatService extends ChangeNotifier {
           item.convId,
           item.peer,
         );
+        changed = true;
       } catch (_) {
         // Keep in outbox until next network recovery
       }
     }
-    notifyListeners();
+    if (changed) {
+      unawaited(_savePendingOutbox());
+      unawaited(_saveMessagesCache());
+      notifyListeners();
+    }
   }
 
   Future<void> onNetworkRestored() async {
@@ -639,6 +715,7 @@ class ChatService extends ChangeNotifier {
     } catch (_) {
       final queued = msg.copyWith(isPending: true);
       _pendingOutbox.add((convId: convId, peer: peer, msg: queued));
+      unawaited(_savePendingOutbox());
       _upsertMessage(queued, convId, peer);
     }
   }
@@ -1282,6 +1359,7 @@ class ChatService extends ChangeNotifier {
     _peerByConv.clear();
     _typingByConv.clear();
     _draftsByConv.clear();
+    _pendingOutbox.clear();
     _starredIds.clear();
     _activeConvId = null;
     if (usePersistentStorage) {
@@ -1289,6 +1367,7 @@ class ChatService extends ChangeNotifier {
         final prefs = await SharedPreferences.getInstance();
         await prefs.remove(_kMsgCacheKey);
         await prefs.remove(_kConvCacheKey);
+        await prefs.remove(_kOutboxCacheKey);
       } catch (_) {}
     }
     notifyListeners();

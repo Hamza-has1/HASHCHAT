@@ -391,4 +391,14 @@ class NotificationService extends ChangeNotifier {
       await _plugin.cancel(id: callId.hashCode & 0x7FFFFFFF);
     } catch (_) {}
   }
+
+  /// Toggles native Android FLAG_SECURE screenshot/screen-recording protection.
+  Future<void> setSecureScreen(bool enabled) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _keepAliveChannel.invokeMethod('setSecureScreen', {
+        'enabled': enabled,
+      });
+    } catch (_) {}
+  }
 }

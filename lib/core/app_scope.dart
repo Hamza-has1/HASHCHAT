@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hashchat_supabase/core/services/fcm_service.dart';
 import 'package:hashchat_supabase/core/services/notification_service.dart';
 import 'package:hashchat_supabase/core/theme/theme_controller.dart';
 import 'package:hashchat_supabase/features/auth/services/auth_service.dart';
@@ -17,6 +18,7 @@ class HashChatSupabaseDependencies {
     final useFirebase = usePersistentAuth;
     themeController = ThemeController();
     notificationService = NotificationService();
+    fcmService = FcmService(notificationService: notificationService);
     mediaService = MediaService(useFirebase: useFirebase);
     authService = AuthService(
       themeController: themeController,
@@ -60,6 +62,7 @@ class HashChatSupabaseDependencies {
   final bool usePersistentAuth;
   late final ThemeController themeController;
   late final NotificationService notificationService;
+  late final FcmService fcmService;
   late final MediaService mediaService;
   late final AuthService authService;
   late final SettingsService settingsService;
@@ -70,6 +73,7 @@ class HashChatSupabaseDependencies {
   late final RoomService roomService;
 
   void dispose() {
+    fcmService.dispose();
     authService.dispose();
     chatService.dispose();
     callService.dispose();

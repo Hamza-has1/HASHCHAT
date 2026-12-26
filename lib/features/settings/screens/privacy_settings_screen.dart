@@ -149,13 +149,16 @@ class PrivacySettingsScreen extends StatelessWidget {
               SwitchListTile(
                 title: const Text('Screenshot Protection & Alerts'),
                 subtitle: const Text(
-                  'Block screenshots on View-Once media and notify on capture',
+                  'Block screenshots and screen recording inside HashChat',
                 ),
                 value: s.securityNotifications,
-                onChanged: (v) => deps.settingsService.updateSettings(
-                  myId,
-                  s.copyWith(securityNotifications: v),
-                ),
+                onChanged: (v) {
+                  deps.settingsService.updateSettings(
+                    myId,
+                    s.copyWith(securityNotifications: v),
+                  );
+                  deps.notificationService.setSecureScreen(v);
+                },
               ),
               ListTile(
                 leading: const Icon(Icons.verified_user_outlined),

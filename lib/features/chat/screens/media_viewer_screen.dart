@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
@@ -21,6 +22,8 @@ class MediaViewerScreen extends StatefulWidget {
 
 class _MediaViewerScreenState extends State<MediaViewerScreen> {
   File? _file;
+  String? _networkUrl;
+  bool _hasMedia = false;
   bool _loading = true;
   bool _consumed = false;
   VideoPlayerController? _videoCtrl;
@@ -34,6 +37,40 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
   Future<void> _loadMedia() async {
     final mediaSvc = AppScope.of(context).mediaService;
     final isVideo = widget.message.kind == MessageKind.video;
+    final url = widget.message.mediaUrl;
+
+    // 1. Prefer direct streaming URL on 4G/5G when available
+    if (url != null && url.isNotEmpty) {
+      if (isVideo) {
+        try {
+          final ctrl = VideoPlayerController.networkUrl(Uri.parse(url));
+          await ctrl.initialize();
+          await ctrl.setLooping(true);
+          await ctrl.play();
+          if (!mounted) {
+            await ctrl.dispose();
+            return;
+          }
+          setState(() {
+            _videoCtrl = ctrl;
+            _networkUrl = url;
+            _hasMedia = true;
+            _loading = false;
+          });
+          return;
+        } catch (_) {}
+      } else {
+        if (!mounted) return;
+        setState(() {
+          _networkUrl = url;
+          _hasMedia = true;
+          _loading = false;
+        });
+        return;
+      }
+    }
+
+    // 2. Fall back to local cache / inline base64 / Firebase Storage bytes
     final f = await mediaSvc.materializeFile(
       cacheKey: widget.message.clientMsgId,
       ext: isVideo ? 'mp4' : 'jpg',
@@ -52,8 +89,12 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
       } catch (_) {}
     }
     if (mounted) {
+      final hasInlineImg = !isVideo &&
+          widget.message.inlineBase64 != null &&
+          widget.message.inlineBase64!.isNotEmpty;
       setState(() {
         _file = f;
+        _hasMedia = f != null || hasInlineImg;
         _loading = false;
       });
     }
@@ -61,7 +102,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
 
   Future<void> _handleExit() async {
     if (!_consumed &&
-        _file != null &&
+        _hasMedia &&
         widget.message.viewOnce &&
         widget.onViewedConsume != null) {
       _consumed = true;
@@ -73,13 +114,45 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
   void dispose() {
     _videoCtrl?.dispose();
     if (!_consumed &&
-        _file != null &&
+        _hasMedia &&
         widget.message.viewOnce &&
         widget.onViewedConsume != null) {
       _consumed = true;
       widget.onViewedConsume!();
     }
     super.dispose();
+  }
+
+  Widget _buildImageContent() {
+    if (_networkUrl != null && _networkUrl!.isNotEmpty) {
+      return InteractiveViewer(
+        child: Image.network(
+          _networkUrl!,
+          fit: BoxFit.contain,
+          loadingBuilder: (_, child, progress) => progress == null
+              ? child
+              : const CircularProgressIndicator(color: AppColors.white),
+        ),
+      );
+    }
+    if (_file != null) {
+      return InteractiveViewer(
+        child: Image.file(_file!, fit: BoxFit.contain),
+      );
+    }
+    if (widget.message.inlineBase64 != null &&
+        widget.message.inlineBase64!.isNotEmpty) {
+      return InteractiveViewer(
+        child: Image.memory(
+          base64Decode(widget.message.inlineBase64!),
+          fit: BoxFit.contain,
+        ),
+      );
+    }
+    return Text(
+      'Media unavailable or expired',
+      style: TextStyle(color: AppColors.white.withValues(alpha: 0.7)),
+    );
   }
 
   @override
@@ -127,7 +200,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
               child: Center(
                 child: _loading
                     ? const CircularProgressIndicator(color: AppColors.white)
-                    : _file == null
+                    : !_hasMedia
                         ? Text(
                             'Media unavailable or expired',
                             style: TextStyle(
@@ -155,9 +228,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
                                 : const CircularProgressIndicator(
                                     color: AppColors.white,
                                   )
-                            : InteractiveViewer(
-                                child: Image.file(_file!, fit: BoxFit.contain),
-                              ),
+                            : _buildImageContent(),
               ),
             ),
             if (isVideo && _videoCtrl != null && _videoCtrl!.value.isInitialized)
