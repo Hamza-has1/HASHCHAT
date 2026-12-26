@@ -229,7 +229,8 @@ class CallService extends ChangeNotifier {
       return;
     }
 
-    final permsOk = await _requestMediaPermissions(isVideo: _isVideo);
+    final permsOk =
+        kIsWeb ? true : await _requestMediaPermissions(isVideo: _isVideo);
     if (!permsOk) {
       await rejectIncomingCall();
       return;

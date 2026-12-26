@@ -85,6 +85,12 @@ class ChatService extends ChangeNotifier {
 
   bool isPeerTyping(String convId) => _typingByConv[convId] == true;
   PeerUser? peerForConversation(String convId) => _peerByConv[convId];
+  PeerUser? peerForUid(String uid) {
+    for (final peer in _peerByConv.values) {
+      if (peer.id == uid) return peer;
+    }
+    return null;
+  }
 
   String draftFor(String convId) => _draftsByConv[convId] ?? '';
 
@@ -194,11 +200,8 @@ class ChatService extends ChangeNotifier {
           rawPeer['id'] = peerId;
 
           final cachedPeer = _peerByConv[convId];
-          final peer = cachedPeer != null
-              ? PeerUser.fromJson(rawPeer).copyWith(
-                  isOnline: cachedPeer.isOnline,
-                  lastSeenAt: cachedPeer.lastSeenAt,
-                )
+          final peer = cachedPeer != null && cachedPeer.id == peerId
+              ? cachedPeer
               : PeerUser.fromJson(rawPeer);
           _peerByConv[convId] = peer;
           _subscribePeerPresence(convId, peerId);
@@ -554,6 +557,7 @@ class ChatService extends ChangeNotifier {
         SetOptions(merge: true),
       );
       _subscribeMessages(convId);
+      _subscribePeerPresence(convId, peer.id);
     }
 
     unawaited(_saveConversationsCache());

@@ -458,11 +458,6 @@ class ContactInfoScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final deps = AppScope.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final lastSeen = peer.isOnline
-        ? 'Online'
-        : (peer.lastSeenAt != null
-            ? 'Last seen ${DateFormat('dd MMM, HH:mm').format(peer.lastSeenAt!)}'
-            : 'Last seen hidden');
 
     return AnimatedBuilder(
       animation: Listenable.merge([
@@ -471,11 +466,17 @@ class ContactInfoScreen extends StatelessWidget {
         deps.roomService,
       ]),
       builder: (context, _) {
-        final blocked = deps.settingsService.isBlocked(peer.id);
-        final saved = deps.settingsService.isContactSaved(peer.id);
+        final livePeer = deps.chatService.peerForUid(peer.id) ?? peer;
+        final lastSeen = livePeer.isOnline
+            ? 'Online'
+            : (livePeer.lastSeenAt != null
+                ? 'Last seen ${DateFormat('dd MMM, HH:mm').format(livePeer.lastSeenAt!)}'
+                : 'Last seen hidden');
+        final blocked = deps.settingsService.isBlocked(livePeer.id);
+        final saved = deps.settingsService.isContactSaved(livePeer.id);
         final myId = deps.authService.currentUser?.id ?? '';
-        final customNick = deps.settingsService.nicknameFor(peer.id);
-        final shownName = deps.settingsService.displayNameFor(peer);
+        final customNick = deps.settingsService.nicknameFor(livePeer.id);
+        final shownName = deps.settingsService.displayNameFor(livePeer);
         final pref = conversationId == null
             ? const ConversationPrefModel()
             : deps.settingsService.prefForConversation(conversationId!);
@@ -487,7 +488,7 @@ class ContactInfoScreen extends StatelessWidget {
                 .messagesFor(conversationId!)
                 .where((m) => m.isMedia && !m.viewOnce && !m.deletedForEveryone)
                 .length;
-        final commonGroups = deps.roomService.groupsInCommonWith(peer.id);
+        final commonGroups = deps.roomService.groupsInCommonWith(livePeer.id);
 
         return Scaffold(
           appBar: AppBar(title: const Text('Contact Info')),
@@ -497,7 +498,7 @@ class ContactInfoScreen extends StatelessWidget {
               Center(
                 child: UserAvatar(
                   displayName: shownName,
-                  colorHex: peer.avatarColor,
+                  colorHex: livePeer.avatarColor,
                   radius: 50,
                   showOnlineDot: true,
                   isOnline: peer.isOnline,

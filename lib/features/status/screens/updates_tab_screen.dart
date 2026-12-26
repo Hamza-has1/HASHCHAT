@@ -27,6 +27,8 @@ class UpdatesTabScreen extends StatelessWidget {
         deps.statusService,
         deps.roomService,
         deps.settingsService,
+        deps.chatService,
+        deps.authService,
       ]),
       builder: (context, _) {
         final allowStatuses = deps.settingsService.settings.allowStatuses;
@@ -237,6 +239,10 @@ class UpdatesTabScreen extends StatelessWidget {
                     children: peerGroups.entries.map((entry) {
                       final items = entry.value;
                       final first = items.first;
+                      final livePeer = deps.chatService.peerForUid(first.userId);
+                      final ownerName = livePeer?.displayName ?? first.ownerName;
+                      final ownerColor =
+                          livePeer?.avatarColor ?? first.ownerColorHex;
                       final allViewed = items.every((s) => s.viewedByMe);
                       return ListTile(
                         onTap: () => Navigator.of(context).push(
@@ -245,13 +251,13 @@ class UpdatesTabScreen extends StatelessWidget {
                           ),
                         ),
                         leading: UserAvatar(
-                          displayName: first.ownerName,
-                          colorHex: first.ownerColorHex,
+                          displayName: ownerName,
+                          colorHex: ownerColor,
                           radius: 22,
                           gildedRing: !allViewed,
                         ),
                         title: Text(
-                          first.ownerName,
+                          ownerName,
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         subtitle: Text(

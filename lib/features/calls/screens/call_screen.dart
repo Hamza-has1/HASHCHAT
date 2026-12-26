@@ -16,7 +16,6 @@ class _CallScreenState extends State<CallScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pulseCtrl;
   bool _popped = false;
-  bool _screenSharing = false;
 
   @override
   void initState() {
@@ -41,7 +40,8 @@ class _CallScreenState extends State<CallScreen>
 
   @override
   Widget build(BuildContext context) {
-    final callService = AppScope.of(context).callService;
+    final deps = AppScope.of(context);
+    final callService = deps.callService;
 
     return AnimatedBuilder(
       animation: callService,
@@ -55,7 +55,10 @@ class _CallScreenState extends State<CallScreen>
           });
         }
 
-        final peer = callService.activePeer;
+        final rawPeer = callService.activePeer;
+        final peer = rawPeer != null
+            ? (deps.chatService.peerForUid(rawPeer.id) ?? rawPeer)
+            : null;
         final isVideo = callService.isVideo;
         final statusLabel = switch (callService.phase) {
           CallPhase.outgoingRinging => 'Calling...',
@@ -239,19 +242,13 @@ class _CallScreenState extends State<CallScreen>
                               onTap: callService.toggleSpeaker,
                             ),
                             _CallBtn(
-                              icon: _screenSharing
-                                  ? Icons.stop_screen_share_rounded
-                                  : Icons.screen_share_rounded,
-                              label: _screenSharing ? 'Stop Share' : 'Share',
-                              active: _screenSharing,
+                              icon: Icons.screen_share_rounded,
+                              label: 'Share',
                               onTap: () {
-                                setState(() => _screenSharing = !_screenSharing);
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
+                                  const SnackBar(
                                     content: Text(
-                                      _screenSharing
-                                          ? 'Screen sharing active'
-                                          : 'Screen sharing stopped',
+                                      'Screen sharing will be enabled in a future update',
                                     ),
                                   ),
                                 );
@@ -264,7 +261,7 @@ class _CallScreenState extends State<CallScreen>
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
                                     content: Text(
-                                      'Connect a backend signaling server to add group participants',
+                                      'Group calling requires an SFU server (1-to-1 HD calls are live)',
                                     ),
                                   ),
                                 );

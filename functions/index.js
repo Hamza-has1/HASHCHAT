@@ -18,12 +18,17 @@ exports.onNewChatMessage = onDocumentCreated(
       return;
     }
 
-    const [recipientSnap, senderSnap] = await Promise.all([
-      db.collection("users").doc(msg.recipient_id).get(),
+    const [recipientFcmSnap, senderSnap] = await Promise.all([
+      db
+        .collection("users")
+        .doc(msg.recipient_id)
+        .collection("settings")
+        .doc("fcm")
+        .get(),
       db.collection("users").doc(msg.sender_id).get(),
     ]);
 
-    const fcmToken = recipientSnap.data()?.fcm_token;
+    const fcmToken = recipientFcmSnap.data()?.fcm_token;
     if (!fcmToken) return;
 
     const senderName = senderSnap.data()?.display_name || "HashChat";
@@ -66,11 +71,13 @@ exports.onIncomingCallSignal = onDocumentCreated(
     const sig = event.data?.data();
     if (!sig || sig.type !== "offer") return;
 
-    const recipientSnap = await db
+    const recipientFcmSnap = await db
       .collection("users")
       .doc(event.params.recipientUid)
+      .collection("settings")
+      .doc("fcm")
       .get();
-    const fcmToken = recipientSnap.data()?.fcm_token;
+    const fcmToken = recipientFcmSnap.data()?.fcm_token;
     if (!fcmToken) return;
 
     const callerName = sig.caller?.display_name || "Incoming Call";

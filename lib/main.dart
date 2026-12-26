@@ -51,6 +51,7 @@ class _HashChatSupabaseAppState extends State<HashChatSupabaseApp>
   late final HashChatSupabaseDependencies _deps;
   late final bool _ownsDeps;
   bool _bootstrapping = false;
+  String? _activeIncomingCallId;
 
   @override
   void initState() {
@@ -59,18 +60,26 @@ class _HashChatSupabaseAppState extends State<HashChatSupabaseApp>
     _ownsDeps = widget.deps == null;
     _deps = widget.deps ?? HashChatSupabaseDependencies();
 
-    _deps.callService.onIncomingCallUi = (caller, isVideo, _) {
+    _deps.callService.onIncomingCallUi = (caller, isVideo, callId) {
+      if (_activeIncomingCallId == callId) return;
       final nav = _navigatorKey.currentState;
       if (nav == null) return;
-      nav.push(
-        MaterialPageRoute(
-          fullscreenDialog: true,
-          builder: (_) => IncomingCallScreen(
-            caller: caller,
-            isVideo: isVideo,
-          ),
-        ),
-      );
+      _activeIncomingCallId = callId;
+      nav
+          .push(
+            MaterialPageRoute(
+              fullscreenDialog: true,
+              builder: (_) => IncomingCallScreen(
+                caller: caller,
+                isVideo: isVideo,
+              ),
+            ),
+          )
+          .whenComplete(() {
+            if (_activeIncomingCallId == callId) {
+              _activeIncomingCallId = null;
+            }
+          });
     };
 
     _deps.notificationService.onNotificationTap = (data) {

@@ -98,9 +98,16 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final deps = AppScope.of(context);
     final current = widget.statuses[_index];
-    final myId = AppScope.of(context).authService.currentUser?.id ?? '';
+    final me = deps.authService.currentUser;
+    final myId = me?.id ?? '';
     final isMine = current.userId == myId;
+    final livePeer = isMine ? null : deps.chatService.peerForUid(current.userId);
+    final ownerName =
+        isMine ? (me?.displayName ?? current.ownerName) : (livePeer?.displayName ?? current.ownerName);
+    final ownerColor =
+        isMine ? (me?.avatarColor ?? current.ownerColorHex) : (livePeer?.avatarColor ?? current.ownerColorHex);
     final bg = current.mediaKind == StatusMediaKind.text
         ? AppColors.fromHex(current.backgroundHex)
         : AppColors.black;
@@ -191,8 +198,8 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> {
                           onPressed: () => Navigator.of(context).pop(),
                         ),
                         UserAvatar(
-                          displayName: current.ownerName,
-                          colorHex: current.ownerColorHex,
+                          displayName: ownerName,
+                          colorHex: ownerColor,
                           radius: 18,
                         ),
                         const SizedBox(width: 10),
@@ -201,7 +208,7 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                current.ownerName,
+                                ownerName,
                                 style: TextStyle(
                                   color: fg,
                                   fontWeight: FontWeight.w800,
@@ -273,7 +280,7 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
-                                'Reacted $emoji to ${current.ownerName}\'s status',
+                                'Reacted $emoji to $ownerName\'s status',
                               ),
                             ),
                           );

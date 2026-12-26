@@ -72,6 +72,19 @@ class ProfileService extends ChangeNotifier {
           },
           SetOptions(merge: true),
         );
+        try {
+          final myStatuses = await db
+              .collection('statuses')
+              .where('user_id', isEqualTo: user.id)
+              .get();
+          for (final doc in myStatuses.docs) {
+            batch.update(doc.reference, {
+              'owner_name': cleanName,
+              'owner_color': mergedAvatarSpec,
+              'updated_at': nowIso,
+            });
+          }
+        } catch (_) {}
         await batch.commit();
       }
 

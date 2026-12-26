@@ -56,7 +56,12 @@ class FcmService {
 
   Future<void> _saveToken(String uid, String token) async {
     try {
-      await FirebaseFirestore.instance.collection('users').doc(uid).set(
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .collection('settings')
+          .doc('fcm')
+          .set(
         {
           'fcm_token': token,
           'updated_at': DateTime.now().toUtc().toIso8601String(),

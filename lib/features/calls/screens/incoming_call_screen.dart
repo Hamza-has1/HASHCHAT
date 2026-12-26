@@ -42,7 +42,9 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
 
   @override
   Widget build(BuildContext context) {
-    final callService = AppScope.of(context).callService;
+    final deps = AppScope.of(context);
+    final callService = deps.callService;
+    final liveCaller = deps.chatService.peerForUid(widget.caller.id) ?? widget.caller;
 
     return AnimatedBuilder(
       animation: callService,
@@ -101,8 +103,8 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
                               ),
                             ),
                             child: UserAvatar(
-                              displayName: widget.caller.displayName,
-                              colorHex: widget.caller.avatarColor,
+                              displayName: liveCaller.displayName,
+                              colorHex: liveCaller.avatarColor,
                               radius: 60,
                             ),
                           ),
@@ -111,7 +113,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
                     ),
                     const SizedBox(height: 24),
                     Text(
-                      widget.caller.displayName,
+                      liveCaller.displayName,
                       style: const TextStyle(
                         color: AppColors.white,
                         fontSize: 28,
@@ -120,7 +122,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      '@${widget.caller.handle}',
+                      '@${liveCaller.handle}',
                       style: TextStyle(
                         color: AppColors.white.withValues(alpha: 0.78),
                         fontSize: 15,
@@ -173,7 +175,10 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
                                 customBorder: const CircleBorder(),
                                 onTap: () async {
                                   await callService.acceptIncomingCall();
-                                  if (!context.mounted) return;
+                                  if (!context.mounted ||
+                                      callService.phase == CallPhase.idle) {
+                                    return;
+                                  }
                                   Navigator.of(context).pushReplacement(
                                     MaterialPageRoute(
                                       builder: (_) => const CallScreen(),
