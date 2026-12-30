@@ -40,7 +40,7 @@ rules_version = '2';
 //    Document ID: conversation ID (e.g. deterministic sorted uid pair or UUID)
 //    Fields:
 //      - id: string | null (optional, == {convId})
-//      - participants: list<string> (required, size == 2, immutable on update)
+//      - participants: list<string> (required, size == 2, immutable set on update — allows legacy [B, A] order)
 //      - participant_profiles: map | null (optional, <= 2 entries)
 //      - last_message: string (<= 2000) | map (<= 25 keys) | null (optional)
 //      - last_message_text: string | null (optional, <= 2000 chars)
@@ -124,6 +124,7 @@ rules_version = '2';
 //      - viewed_by_me: bool | null (optional)
 //      - viewer_count: int | null (optional, 0..10000000)
 //      - viewer_ids: list | null (optional, <= 1000 entries)
+//      - reactions: map | null (optional, <= 200 entries — keyed by reactor UID)
 //      - updated_at: timestamp | ISO string | null (optional)
 //
 // 6. Collection: rooms/{roomId}
@@ -450,10 +451,28 @@ service cloud.firestore {
     }
 
     // 3a. conversations/{convId}/messages/{msgId}
+    function areConversationParticipantsSame(prevParticipants, nextParticipants) {
+      return prevParticipants is list &&
+        nextParticipants is list &&
+        prevParticipants.size() == 2 &&
+        nextParticipants.size() == 2 &&
+        (
+          nextParticipants == prevParticipants ||
+          nextParticipants.toSet() == prevParticipants.toSet()
+        );
+    }
+
     function isConversationParticipant(convId) {
       return isAuthenticated() &&
         exists(/databases/$(database)/documents/conversations/$(convId)) &&
         request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participants;
+    }
+
+    function isConversationParticipantAfter(convId) {
+      return isAuthenticated() &&
+        existsAfter(/databases/$(database)/documents/conversations/$(convId)) &&
+        getAfter(/databases/$(database)/documents/conversations/$(convId)).data.participants is list &&
+        request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(convId)).data.participants;
     }
 
     function isValidMessage(convId, msgId, data) {
@@ -634,6 +653,7 @@ service cloud.firestore {
           'viewed_by_me',
           'viewer_count',
           'viewer_ids',
+          'reactions',
           'updated_at'
         ]) &&
         isValidOptionalId(data, 'id', statusId) &&
@@ -654,7 +674,74 @@ service cloud.firestore {
         isValidOptionalBool(data, 'viewed_by_me') &&
         isValidOptionalInt(data, 'viewer_count', 0, 10000000) &&
         isValidOptionalList(data, 'viewer_ids', 1000) &&
+        isValidOptionalMap(data, 'reactions', 200) &&
         isValidOptionalTimestampOrIso(data, 'updated_at');
+    }
+
+    function isValidStatusReactionValue(val) {
+      return val is bool || isValidString(val, 0, 32);
+    }
+
+    function isValidStatusNonOwnerUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let prevIds = ('viewer_ids' in resource.data && resource.data.viewer_ids is list)
+        ? resource.data.viewer_ids
+        : [];
+      let nextIds = ('viewer_ids' in request.resource.data && request.resource.data.viewer_ids is list)
+        ? request.resource.data.viewer_ids
+        : [];
+      let viewerIdsOk = !changed.hasAny(['viewer_ids']) ||
+        (
+          'viewer_ids' in request.resource.data &&
+          request.resource.data.viewer_ids is list &&
+          prevIds.size() <= nextIds.size() &&
+          (request.auth.uid in prevIds
+            ? nextIds.size() == prevIds.size()
+            : nextIds.size() == prevIds.size() + 1) &&
+          nextIds.hasAll(prevIds) &&
+          nextIds.toSet().difference(prevIds.toSet()).hasOnly([request.auth.uid])
+        );
+      let prevCount = ('viewer_count' in resource.data && resource.data.viewer_count is int)
+        ? resource.data.viewer_count
+        : 0;
+      let nextCount = ('viewer_count' in request.resource.data && request.resource.data.viewer_count is int)
+        ? request.resource.data.viewer_count
+        : 0;
+      let viewerCountOk = !changed.hasAny(['viewer_count']) ||
+        (
+          'viewer_count' in request.resource.data &&
+          request.resource.data.viewer_count is int &&
+          nextCount >= 0 &&
+          (
+            nextCount == nextIds.size() ||
+            (
+              !(request.auth.uid in prevIds) &&
+              request.auth.uid in nextIds &&
+              nextCount == prevCount + 1
+            )
+          )
+        );
+      let prevReactions = ('reactions' in resource.data && resource.data.reactions is map)
+        ? resource.data.reactions
+        : {};
+      let nextReactions = ('reactions' in request.resource.data && request.resource.data.reactions is map)
+        ? request.resource.data.reactions
+        : {};
+      let reactionsOk = !changed.hasAny(['reactions']) ||
+        (
+          'reactions' in request.resource.data &&
+          request.resource.data.reactions is map &&
+          nextReactions.diff(prevReactions).affectedKeys().hasOnly([request.auth.uid]) &&
+          (
+            !(request.auth.uid in nextReactions) ||
+            isValidStatusReactionValue(nextReactions[request.auth.uid])
+          )
+        );
+      return resource.data.user_id != request.auth.uid &&
+        changed.hasOnly(['viewer_ids', 'viewer_count', 'reactions', 'updated_at']) &&
+        viewerIdsOk &&
+        viewerCountOk &&
+        reactionsOk;
     }
 
     // 6. rooms/{roomId}
@@ -835,8 +922,11 @@ service cloud.firestore {
       allow update: if isAuthenticated() &&
         resource.data.participants is list &&
         request.auth.uid in resource.data.participants &&
-        request.resource.data.participants == resource.data.participants &&
-        areImmutableFieldsUnchanged(['id', 'participants', 'created_at']) &&
+        areConversationParticipantsSame(
+          resource.data.participants,
+          request.resource.data.participants
+        ) &&
+        areImmutableFieldsUnchanged(['id', 'created_at']) &&
         isValidConversation(convId, request.resource.data);
 
       // Prevent accidental chat loss
@@ -845,9 +935,9 @@ service cloud.firestore {
       match /messages/{msgId} {
         allow read: if isConversationParticipant(convId);
 
-        allow create: if isConversationParticipant(convId) &&
+        allow create: if isConversationParticipantAfter(convId) &&
           request.resource.data.sender_id == request.auth.uid &&
-          request.resource.data.recipient_id in get(/databases/$(database)/documents/conversations/$(convId)).data.participants &&
+          request.resource.data.recipient_id in getAfter(/databases/$(database)/documents/conversations/$(convId)).data.participants &&
           isValidMessage(convId, msgId, request.resource.data);
 
         allow update: if isConversationParticipant(convId) &&
@@ -887,10 +977,15 @@ service cloud.firestore {
         isValidStatus(statusId, request.resource.data);
 
       allow update: if isAuthenticated() &&
-        resource.data.user_id == request.auth.uid &&
-        request.resource.data.user_id == resource.data.user_id &&
         areImmutableFieldsUnchanged(['id', 'user_id', 'created_at']) &&
-        isValidStatus(statusId, request.resource.data);
+        isValidStatus(statusId, request.resource.data) &&
+        (
+          (
+            resource.data.user_id == request.auth.uid &&
+            request.resource.data.user_id == resource.data.user_id
+          ) ||
+          isValidStatusNonOwnerUpdate()
+        );
 
       allow delete: if isAuthenticated() &&
         resource.data.user_id == request.auth.uid;

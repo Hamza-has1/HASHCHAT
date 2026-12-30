@@ -99,21 +99,31 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> {
   @override
   Widget build(BuildContext context) {
     final deps = AppScope.of(context);
-    final current = widget.statuses[_index];
-    final me = deps.authService.currentUser;
-    final myId = me?.id ?? '';
-    final isMine = current.userId == myId;
-    final livePeer = isMine ? null : deps.chatService.peerForUid(current.userId);
-    final ownerName =
-        isMine ? (me?.displayName ?? current.ownerName) : (livePeer?.displayName ?? current.ownerName);
-    final ownerColor =
-        isMine ? (me?.avatarColor ?? current.ownerColorHex) : (livePeer?.avatarColor ?? current.ownerColorHex);
-    final bg = current.mediaKind == StatusMediaKind.text
-        ? AppColors.fromHex(current.backgroundHex)
-        : AppColors.black;
-    final fg = bg == AppColors.white ? AppColors.black : AppColors.white;
+    return AnimatedBuilder(
+      animation: Listenable.merge([deps.statusService, deps.chatService]),
+      builder: (context, _) {
+        final rawCurrent = widget.statuses[_index];
+        final current = deps.statusService.activeStatuses.firstWhere(
+          (s) => s.id == rawCurrent.id,
+          orElse: () => rawCurrent,
+        );
+        final me = deps.authService.currentUser;
+        final myId = me?.id ?? '';
+        final isMine = current.userId == myId;
+        final livePeer =
+            isMine ? null : deps.chatService.peerForUid(current.userId);
+        final ownerName = isMine
+            ? (me?.displayName ?? current.ownerName)
+            : (livePeer?.displayName ?? current.ownerName);
+        final ownerColor = isMine
+            ? (me?.avatarColor ?? current.ownerColorHex)
+            : (livePeer?.avatarColor ?? current.ownerColorHex);
+        final bg = current.mediaKind == StatusMediaKind.text
+            ? AppColors.fromHex(current.backgroundHex)
+            : AppColors.black;
+        final fg = bg == AppColors.white ? AppColors.black : AppColors.white;
 
-    return Scaffold(
+        return Scaffold(
       backgroundColor: bg,
       body: SafeArea(
         child: GestureDetector(
@@ -266,6 +276,60 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> {
                   ),
                 ),
 
+              if (isMine)
+                Positioned(
+                  bottom: 20,
+                  left: 16,
+                  right: 16,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.black.withValues(alpha: 0.56),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.remove_red_eye_rounded,
+                            color: AppColors.white,
+                            size: 16,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '${current.viewerCount} view${current.viewerCount == 1 ? '' : 's'}',
+                            style: const TextStyle(
+                              color: AppColors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (current.reactions.isNotEmpty) ...[
+                            const SizedBox(width: 12),
+                            Text(
+                              current.reactions.values.take(6).join(' '),
+                              style: const TextStyle(fontSize: 15),
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${current.reactions.length}',
+                              style: const TextStyle(
+                                color: AppColors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
               if (!isMine)
                 Positioned(
                   bottom: 18,
@@ -274,13 +338,18 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: const ['💜', '🔥', '✨', '👏', '😍'].map((emoji) {
+                      final selected = current.reactions[myId] == emoji;
                       return InkWell(
                         borderRadius: BorderRadius.circular(24),
-                        onTap: () {
+                        onTap: () async {
+                          await deps.statusService.reactToStatus(current, emoji);
+                          if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
-                                'Reacted $emoji to $ownerName\'s status',
+                                selected
+                                    ? 'Removed reaction'
+                                    : 'Reacted $emoji to $ownerName\'s status',
                               ),
                             ),
                           );
@@ -291,7 +360,9 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> {
                             vertical: 8,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.black.withValues(alpha: 0.45),
+                            color: selected
+                                ? AppColors.purplePrimary
+                                : AppColors.black.withValues(alpha: 0.45),
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
@@ -307,6 +378,8 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> {
           ),
         ),
       ),
+        );
+      },
     );
   }
 }

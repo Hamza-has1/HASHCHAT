@@ -18,6 +18,8 @@ class StatusModel {
     required this.expiresAt,
     this.viewedByMe = false,
     this.viewerCount = 0,
+    this.viewerIds = const [],
+    this.reactions = const {},
   });
 
   final String id;
@@ -36,6 +38,8 @@ class StatusModel {
   final DateTime expiresAt;
   final bool viewedByMe;
   final int viewerCount;
+  final List<String> viewerIds;
+  final Map<String, String> reactions;
 
   bool get isExpired => DateTime.now().toUtc().isAfter(expiresAt.toUtc());
 
@@ -49,6 +53,8 @@ class StatusModel {
   StatusModel copyWith({
     bool? viewedByMe,
     int? viewerCount,
+    List<String>? viewerIds,
+    Map<String, String>? reactions,
     String? localPath,
   }) {
     return StatusModel(
@@ -68,6 +74,8 @@ class StatusModel {
       expiresAt: expiresAt,
       viewedByMe: viewedByMe ?? this.viewedByMe,
       viewerCount: viewerCount ?? this.viewerCount,
+      viewerIds: viewerIds ?? this.viewerIds,
+      reactions: reactions ?? this.reactions,
     );
   }
 
@@ -88,6 +96,8 @@ class StatusModel {
         'expires_at': expiresAt.toUtc().toIso8601String(),
         'viewed_by_me': viewedByMe,
         'viewer_count': viewerCount,
+        'viewer_ids': viewerIds,
+        'reactions': reactions,
       };
 
   factory StatusModel.fromJson(
@@ -111,6 +121,15 @@ class StatusModel {
     final profile = json['profiles'] is Map
         ? Map<String, dynamic>.from(json['profiles'] as Map)
         : null;
+    final rawViewers = json['viewer_ids'];
+    final viewerIds = rawViewers is List
+        ? rawViewers.map((e) => e.toString()).toList()
+        : const <String>[];
+    final rawReactions = json['reactions'];
+    final reactions = rawReactions is Map
+        ? rawReactions.map((k, v) => MapEntry(k.toString(), v.toString()))
+        : const <String, String>{};
+    final parsedCount = (json['viewer_count'] as num?)?.toInt() ?? viewerCount;
 
     return StatusModel(
       id: json['id']?.toString() ?? '',
@@ -137,7 +156,9 @@ class StatusModel {
       createdAt: created,
       expiresAt: expires,
       viewedByMe: json['viewed_by_me'] == true || viewedByMe,
-      viewerCount: (json['viewer_count'] as num?)?.toInt() ?? viewerCount,
+      viewerCount: parsedCount > viewerIds.length ? parsedCount : viewerIds.length,
+      viewerIds: viewerIds,
+      reactions: reactions,
     );
   }
 }

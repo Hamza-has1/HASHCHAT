@@ -35,6 +35,7 @@ class ChatService extends ChangeNotifier {
 
   void Function(Map<String, dynamic> payload)? onCallSignal;
   bool isAppInForeground = true;
+  String? lastSendError;
 
   static const String callSignalPrefix = '__HC_CALL_SIG__:';
   static const String _kMsgCacheKey = 'hc_messages_cache_v4';
@@ -318,6 +319,15 @@ class ChatService extends ChangeNotifier {
           }
         }
 
+        final pendingForConv = _pendingOutbox
+            .where((e) => e.convId == convId)
+            .map((e) => e.msg)
+            .where((pm) => !decoded.any((dm) => dm.id == pm.id || dm.clientMsgId == pm.clientMsgId))
+            .toList();
+        if (pendingForConv.isNotEmpty) {
+          decoded.addAll(pendingForConv);
+          decoded.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        }
         _messagesByConv[convId] = decoded;
         final cIdx = _conversations.indexWhere((c) => c.id == convId);
         if (cIdx != -1 && decoded.isNotEmpty) {
@@ -545,31 +555,59 @@ class ChatService extends ChangeNotifier {
 
     if (_firebaseReady && me != null) {
       final nowIso = now.toUtc().toIso8601String();
-      await _db.collection('conversations').doc(convId).set(
-        {
-          'id': convId,
-          'participants': [me.id, peer.id],
-          'participant_profiles': {
-            me.id: {
-              'id': me.id,
-              'handle': me.handle,
-              'display_name': me.displayName,
-              'about': me.about,
-              'avatar_color': me.avatarColor,
+      final sortedParticipants = [me.id, peer.id]..sort();
+      final convRef = _db.collection('conversations').doc(convId);
+      final existingDoc = await convRef.get();
+      if (existingDoc.exists) {
+        await convRef.set(
+          {
+            'participant_profiles': {
+              me.id: {
+                'id': me.id,
+                'handle': me.handle,
+                'display_name': me.displayName,
+                'about': me.about,
+                'avatar_color': me.avatarColor,
+              },
+              peer.id: {
+                'id': peer.id,
+                'handle': peer.handle,
+                'display_name': peer.displayName,
+                'about': peer.about,
+                'avatar_color': peer.avatarColor,
+              },
             },
-            peer.id: {
-              'id': peer.id,
-              'handle': peer.handle,
-              'display_name': peer.displayName,
-              'about': peer.about,
-              'avatar_color': peer.avatarColor,
-            },
+            'updated_at': nowIso,
           },
-          'last_message_at': nowIso,
-          'updated_at': nowIso,
-        },
-        SetOptions(merge: true),
-      );
+          SetOptions(merge: true),
+        );
+      } else {
+        await convRef.set(
+          {
+            'id': convId,
+            'participants': sortedParticipants,
+            'participant_profiles': {
+              me.id: {
+                'id': me.id,
+                'handle': me.handle,
+                'display_name': me.displayName,
+                'about': me.about,
+                'avatar_color': me.avatarColor,
+              },
+              peer.id: {
+                'id': peer.id,
+                'handle': peer.handle,
+                'display_name': peer.displayName,
+                'about': peer.about,
+                'avatar_color': peer.avatarColor,
+              },
+            },
+            'last_message_at': nowIso,
+            'updated_at': nowIso,
+          },
+          SetOptions(merge: true),
+        );
+      }
       _subscribeMessages(convId);
       _subscribePeerPresence(convId, peer.id);
     }
@@ -664,38 +702,36 @@ class ChatService extends ChangeNotifier {
     if (!_firebaseReady || me == null) return;
     final row = _encodeMessageRow(msg);
     final nowIso = msg.createdAt.toUtc().toIso8601String();
+    final sortedParticipants = [me.id, peer.id]..sort();
     final convRef = _db.collection('conversations').doc(convId);
-    final batch = _db.batch();
-    batch.set(
-      convRef,
-      {
-        'id': convId,
-        'participants': [me.id, peer.id],
-        'participant_profiles': {
-          me.id: {
-            'id': me.id,
-            'handle': me.handle,
-            'display_name': me.displayName,
-            'about': me.about,
-            'avatar_color': me.avatarColor,
-          },
-          peer.id: {
-            'id': peer.id,
-            'handle': peer.handle,
-            'display_name': peer.displayName,
-            'about': peer.about,
-            'avatar_color': peer.avatarColor,
-          },
+    final convData = <String, dynamic>{
+      'id': convId,
+      'participants': sortedParticipants,
+      'participant_profiles': {
+        me.id: {
+          'id': me.id,
+          'handle': me.handle,
+          'display_name': me.displayName,
+          'about': me.about,
+          'avatar_color': me.avatarColor,
         },
-        'last_message': row,
-        'last_message_at': nowIso,
-        'updated_at': nowIso,
-        'unread_counts': {
-          peer.id: FieldValue.increment(1),
+        peer.id: {
+          'id': peer.id,
+          'handle': peer.handle,
+          'display_name': peer.displayName,
+          'about': peer.about,
+          'avatar_color': peer.avatarColor,
         },
       },
-      SetOptions(merge: true),
-    );
+      'last_message': row,
+      'last_message_at': nowIso,
+      'updated_at': nowIso,
+      'unread_counts': {
+        peer.id: FieldValue.increment(1),
+      },
+    };
+    final batch = _db.batch();
+    batch.set(convRef, convData, SetOptions(merge: true));
     batch.set(convRef.collection('messages').doc(msg.id), row);
     await batch.commit();
   }
@@ -754,7 +790,10 @@ class ChatService extends ChangeNotifier {
     unawaited(_saveMessagesCache());
     try {
       await _persistMessageToFirestore(convId, peer, msg);
-    } catch (_) {
+      lastSendError = null;
+    } catch (e) {
+      lastSendError = e.toString();
+      debugPrint('HashChat send error ($convId): $e');
       final queued = msg.copyWith(isPending: true);
       _pendingOutbox.add((convId: convId, peer: peer, msg: queued));
       unawaited(_savePendingOutbox());
@@ -906,6 +945,7 @@ class ChatService extends ChangeNotifier {
 
   Future<void> toggleStar(String convId, MessageModel msg) async {
     final nextStar = !msg.starred;
+    final myUid = authService.currentUser?.id ?? '';
     if (nextStar) {
       _starredIds.add(msg.id);
     } else {
@@ -919,6 +959,21 @@ class ChatService extends ChangeNotifier {
         notifyListeners();
         unawaited(_saveMessagesCache());
       }
+    }
+    if (_firebaseReady && myUid.isNotEmpty) {
+      unawaited(
+        _db
+            .collection('conversations')
+            .doc(convId)
+            .collection('messages')
+            .doc(msg.id)
+            .set(
+          {
+            'starred_by': {myUid: nextStar},
+          },
+          SetOptions(merge: true),
+        ).catchError((_) {}),
+      );
     }
   }
 
@@ -1001,6 +1056,14 @@ class ChatService extends ChangeNotifier {
     final rawBody = row['body']?.toString() ?? '';
     final decodedBody = MessageModel.decodeBody(rawBody, deleted: deleted);
 
+    final myUid = authService.currentUser?.id ?? '';
+    final starredMap = row['starred_by'] is Map
+        ? Map<String, dynamic>.from(row['starred_by'] as Map)
+        : null;
+    final isStarredRemotely =
+        myUid.isNotEmpty && starredMap != null && starredMap[myUid] == true;
+    if (isStarredRemotely) _starredIds.add(id);
+
     return MessageModel(
       id: id,
       clientMsgId: row['client_msg_id']?.toString() ?? id,
@@ -1018,7 +1081,7 @@ class ChatService extends ChangeNotifier {
       replyToId: row['reply_to_id']?.toString(),
       reactions: MessageModel.parseReactions(row['reactions']),
       pinned: row['pinned'] == true,
-      starred: _starredIds.contains(id),
+      starred: isStarredRemotely || _starredIds.contains(id),
       editedAt: row['edited_at'] != null
           ? DateTime.tryParse(row['edited_at'].toString())?.toLocal()
           : null,

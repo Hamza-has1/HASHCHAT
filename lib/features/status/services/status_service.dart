@@ -243,13 +243,74 @@ class StatusService extends ChangeNotifier {
   }
 
   Future<void> markViewed(StatusModel status) async {
-    if (_viewedIds.contains(status.id)) return;
+    final myUid = authService.currentUser?.id ?? '';
+    final alreadyLocal = _viewedIds.contains(status.id);
     _viewedIds.add(status.id);
+
+    final isOtherOwner = myUid.isNotEmpty && status.userId != myUid;
+    final nextViewers = isOtherOwner && !status.viewerIds.contains(myUid)
+        ? [...status.viewerIds, myUid]
+        : status.viewerIds;
+    final nextCount =
+        nextViewers.length > status.viewerCount ? nextViewers.length : status.viewerCount;
+
+    if (!alreadyLocal || (isOtherOwner && !status.viewerIds.contains(myUid))) {
+      _statuses = _statuses
+          .map(
+            (s) => s.id == status.id
+                ? s.copyWith(
+                    viewedByMe: true,
+                    viewerIds: nextViewers,
+                    viewerCount: nextCount,
+                  )
+                : s,
+          )
+          .toList();
+      notifyListeners();
+      await _saveLocalCache();
+    }
+
+    if (_firebaseReady && isOtherOwner && !status.viewerIds.contains(myUid)) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('statuses')
+            .doc(status.id)
+            .update({
+          'viewer_ids': nextViewers,
+          'viewer_count': nextViewers.length,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        });
+      } catch (_) {}
+    }
+  }
+
+  Future<void> reactToStatus(StatusModel status, String emoji) async {
+    final myUid = authService.currentUser?.id ?? '';
+    if (myUid.isEmpty) return;
+    final nextReactions = Map<String, String>.from(status.reactions);
+    if (nextReactions[myUid] == emoji) {
+      nextReactions.remove(myUid);
+    } else {
+      nextReactions[myUid] = emoji;
+    }
     _statuses = _statuses
-        .map((s) => s.id == status.id ? s.copyWith(viewedByMe: true) : s)
+        .map(
+          (s) => s.id == status.id ? s.copyWith(reactions: nextReactions) : s,
+        )
         .toList();
     notifyListeners();
     await _saveLocalCache();
+    if (_firebaseReady) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('statuses')
+            .doc(status.id)
+            .update({
+          'reactions': nextReactions,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        });
+      } catch (_) {}
+    }
   }
 
   Future<void> deleteStatus(StatusModel status) async {
