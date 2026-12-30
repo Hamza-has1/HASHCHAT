@@ -350,6 +350,9 @@ class CallService extends ChangeNotifier {
       final callerRaw = payload['caller'];
       if (callerRaw is! Map) return;
       final caller = PeerUser.fromJson(Map<String, dynamic>.from(callerRaw));
+      if (chatService.settingsService?.isBlocked(caller.id) == true) {
+        return;
+      }
 
       if (_phase != CallPhase.idle) {
         if (_activeCallId == callId) return;

@@ -238,6 +238,32 @@ class RoomService extends ChangeNotifier {
     return created;
   }
 
+  RoomModel? roomById(String roomId) {
+    for (final r in _rooms) {
+      if (r.id == roomId) return r;
+    }
+    return null;
+  }
+
+  Future<void> joinPublicRoom(String roomId) async {
+    final me = authService.currentUser;
+    if (me == null) return;
+    final idx = _rooms.indexWhere((r) => r.id == roomId);
+    if (idx == -1) return;
+    final current = _rooms[idx];
+    if (current.memberIds.contains(me.id)) return;
+    final nextMembers = [...current.memberIds, me.id];
+    if (_firebaseReady) {
+      await FirebaseFirestore.instance.collection('rooms').doc(roomId).update({
+        'member_ids': nextMembers,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      });
+    }
+    _rooms[idx] = current.copyWith(memberIds: nextMembers);
+    notifyListeners();
+    await _saveCache();
+  }
+
   Future<void> sendRoomMessage({
     required String roomId,
     required String body,
@@ -245,6 +271,13 @@ class RoomService extends ChangeNotifier {
   }) async {
     final me = authService.currentUser;
     if (me == null || body.trim().isEmpty) return;
+
+    final currentRoom = roomById(roomId);
+    if (currentRoom != null &&
+        currentRoom.isPublic &&
+        !currentRoom.memberIds.contains(me.id)) {
+      await joinPublicRoom(roomId);
+    }
 
     final now = DateTime.now().toUtc();
     final msgId = 'rm_${now.microsecondsSinceEpoch}';
@@ -265,6 +298,15 @@ class RoomService extends ChangeNotifier {
           .collection('messages')
           .doc(msgId)
           .set(msg.toJson());
+      if (currentRoom != null && currentRoom.ownerId == me.id) {
+        unawaited(
+          FirebaseFirestore.instance.collection('rooms').doc(roomId).update({
+            'last_message': body.trim(),
+            'last_message_at': now.toIso8601String(),
+            'updated_at': now.toIso8601String(),
+          }).catchError((_) {}),
+        );
+      }
     }
 
     final list = List<RoomMessageModel>.from(_messagesByRoom[roomId] ?? const []);

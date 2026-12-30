@@ -134,6 +134,7 @@ class SettingsService extends ChangeNotifier {
   static const _kSavedContactsKey = 'hc_saved_contacts_v3';
   static const _kLinkedDevicesKey = 'hc_linked_devices_v3';
   static const _kContactNicknamesKey = 'hc_contact_nicknames_v1';
+  static const _kBlockedUsersKey = 'hc_blocked_users_v1';
 
   AppSettingsModel _settings = const AppSettingsModel();
   List<PeerUser> _blockedUsers = const [];
@@ -267,6 +268,14 @@ class SettingsService extends ChangeNotifier {
             )
             .toList();
       }
+
+      final blockedRaw = prefs.getString(_kBlockedUsersKey);
+      if (blockedRaw != null && blockedRaw.isNotEmpty) {
+        final list = jsonDecode(blockedRaw) as List;
+        _blockedUsers = list
+            .map((e) => PeerUser.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      }
       notifyListeners();
     } catch (_) {}
   }
@@ -370,6 +379,16 @@ class SettingsService extends ChangeNotifier {
         jsonEncode(_linkedDevices.map((e) => e.toJson()).toList()),
       );
     } catch (_) {}
+    if (_firebaseReady && myUserId.isNotEmpty) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(myUserId)
+            .collection('linked_devices')
+            .doc(device.id)
+            .set(device.toJson());
+      } catch (_) {}
+    }
   }
 
   Future<void> unlinkDevice(String myUserId, String id) async {
@@ -382,15 +401,39 @@ class SettingsService extends ChangeNotifier {
         jsonEncode(_linkedDevices.map((e) => e.toJson()).toList()),
       );
     } catch (_) {}
+    if (_firebaseReady && myUserId.isNotEmpty && id.isNotEmpty) {
+      try {
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(myUserId)
+            .collection('linked_devices')
+            .doc(id)
+            .delete();
+      } catch (_) {}
+    }
   }
 
   Future<void> unlinkAllDevices(String myUserId) async {
+    final prev = List<LinkedDeviceModel>.from(_linkedDevices);
     _linkedDevices = const [];
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_kLinkedDevicesKey, '[]');
     } catch (_) {}
+    if (_firebaseReady && myUserId.isNotEmpty && prev.isNotEmpty) {
+      try {
+        final db = FirebaseFirestore.instance;
+        final batch = db.batch();
+        for (final d in prev) {
+          if (d.id.isEmpty) continue;
+          batch.delete(
+            db.collection('users').doc(myUserId).collection('linked_devices').doc(d.id),
+          );
+        }
+        await batch.commit();
+      } catch (_) {}
+    }
   }
 
   void seedInitial(AppSettingsModel initial) {
@@ -405,15 +448,32 @@ class SettingsService extends ChangeNotifier {
   Future<void> loadFromServer(String myUserId) async {
     await loadLocalPrefs();
     if (_firebaseReady && myUserId.isNotEmpty) {
+      final db = FirebaseFirestore.instance;
       try {
-        final doc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(myUserId)
-            .collection('settings')
-            .doc('prefs')
-            .get();
-        if (doc.exists && doc.data() != null) {
-          _settings = AppSettingsModel.fromJson(doc.data()!);
+        final results = await Future.wait([
+          db.collection('users').doc(myUserId).collection('settings').doc('prefs').get(),
+          db.collection('users').doc(myUserId).collection('blocked').get(),
+          db.collection('users').doc(myUserId).collection('linked_devices').get(),
+        ]);
+        final prefsDoc = results[0] as DocumentSnapshot<Map<String, dynamic>>;
+        if (prefsDoc.exists && prefsDoc.data() != null) {
+          _settings = AppSettingsModel.fromJson(prefsDoc.data()!);
+        }
+        final blockedSnap = results[1] as QuerySnapshot<Map<String, dynamic>>;
+        if (blockedSnap.docs.isNotEmpty) {
+          _blockedUsers = blockedSnap.docs.map((d) {
+            final m = Map<String, dynamic>.from(d.data());
+            m['id'] = d.id;
+            return PeerUser.fromJson(m);
+          }).toList();
+        }
+        final devicesSnap = results[2] as QuerySnapshot<Map<String, dynamic>>;
+        if (devicesSnap.docs.isNotEmpty) {
+          _linkedDevices = devicesSnap.docs.map((d) {
+            final m = Map<String, dynamic>.from(d.data());
+            m['id'] = d.id;
+            return LinkedDeviceModel.fromJson(m);
+          }).toList();
         }
       } catch (_) {}
     }
@@ -442,7 +502,16 @@ class SettingsService extends ChangeNotifier {
             .collection('settings')
             .doc('prefs')
             .set(
-          {'extended_json': next.toExtendedJson()},
+          {
+            'theme_mode': next.themeMode,
+            'font_size': next.fontSize,
+            'last_seen_visibility': next.lastSeenVisibility,
+            'about_visibility': next.aboutVisibility,
+            'read_receipts': next.readReceipts,
+            'notifications_enabled': next.notificationsEnabled,
+            'extended_json': next.toExtendedJson(),
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          },
           SetOptions(merge: true),
         );
       } catch (_) {}
@@ -458,6 +527,35 @@ class SettingsService extends ChangeNotifier {
       _blockedUsers = _blockedUsers.where((u) => u.id != peer.id).toList();
     }
     notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _kBlockedUsersKey,
+        jsonEncode(_blockedUsers.map((u) => u.toJson()).toList()),
+      );
+    } catch (_) {}
+    if (_firebaseReady && myUserId.isNotEmpty && peer.id.isNotEmpty) {
+      try {
+        final ref = FirebaseFirestore.instance
+            .collection('users')
+            .doc(myUserId)
+            .collection('blocked')
+            .doc(peer.id);
+        if (block) {
+          await ref.set({
+            'id': peer.id,
+            'peer_id': peer.id,
+            'handle': peer.handle,
+            'display_name': peer.displayName,
+            'about': peer.about,
+            'avatar_color': peer.avatarColor,
+            'blocked_at': DateTime.now().toUtc().toIso8601String(),
+          });
+        } else {
+          await ref.delete();
+        }
+      } catch (_) {}
+    }
   }
 
   Future<void> reportUser(

@@ -55,40 +55,51 @@ class UserAvatar extends StatelessWidget {
     final photoBytes = _decodePhoto(colorHex);
     final isWhiteBg = bg == AppColors.white;
 
+    final avatarCore = CircleAvatar(
+      radius: radius,
+      backgroundColor: bg,
+      backgroundImage: photoBytes != null ? MemoryImage(photoBytes) : null,
+      child: photoBytes != null
+          ? null
+          : Text(
+              _initials,
+              style: TextStyle(
+                fontFamily: AppTheme.displayFont,
+                color: isWhiteBg ? AppColors.purplePrimary : AppColors.white,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                fontSize: radius * 0.72,
+              ),
+            ),
+    );
+
     return Stack(
       clipBehavior: Clip.none,
       children: [
         Container(
+          padding: gildedRing ? const EdgeInsets.all(2.2) : EdgeInsets.zero,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
+            gradient: gildedRing ? AppColors.heroGradient : null,
             boxShadow: [
               BoxShadow(
-                color: AppColors.black.withValues(alpha: 0.12),
-                blurRadius: 10,
+                color: (gildedRing ? AppColors.purpleBright : AppColors.black)
+                    .withValues(alpha: gildedRing ? 0.28 : 0.12),
+                blurRadius: gildedRing ? 12 : 10,
                 offset: const Offset(0, 3),
               ),
             ],
           ),
-          child: CircleAvatar(
-            radius: radius,
-            backgroundColor: bg,
-            backgroundImage:
-                photoBytes != null ? MemoryImage(photoBytes) : null,
-            child: photoBytes != null
-                ? null
-                : Text(
-                    _initials,
-                    style: TextStyle(
-                      fontFamily: AppTheme.displayFont,
-                      color: isWhiteBg
-                          ? AppColors.purplePrimary
-                          : AppColors.white,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.3,
-                      fontSize: radius * 0.72,
-                    ),
+          child: gildedRing
+              ? Container(
+                  padding: const EdgeInsets.all(1.8),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    shape: BoxShape.circle,
                   ),
-          ),
+                  child: avatarCore,
+                )
+              : avatarCore,
         ),
         if (showOnlineDot && isOnline)
           Positioned(

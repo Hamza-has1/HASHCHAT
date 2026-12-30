@@ -22,8 +22,9 @@ android/**/gradle-wrapper.jar
 *.jks
 *.keystore
 
-# Firebase local logs
+# Firebase local logs & Cloud Functions dependencies
 firebase-debug.log
 firestore-debug.log
 ui-debug.log
 .firebase/
+functions/node_modules/

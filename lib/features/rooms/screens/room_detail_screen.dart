@@ -106,49 +106,67 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
     final meId = deps.authService.currentUser?.id ?? '';
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.room.title,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-            ),
-            Text(
-              '${widget.room.kindLabel} · ${widget.room.memberIds.length} member(s)',
-              style: TextStyle(
-                fontSize: 12,
-                color: isDark
-                    ? AppColors.darkTextSecondary
-                    : AppColors.lightTextSecondary,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Admin & Slow Mode',
-            icon: const Icon(Icons.admin_panel_settings_outlined),
-            onPressed: _openAdminControls,
-          ),
-          if (widget.room.inviteCode.isNotEmpty)
-            IconButton(
-              tooltip: 'Copy Invite Code',
-              icon: const Icon(Icons.link_rounded),
-              onPressed: () {
-                Clipboard.setData(
-                  ClipboardData(
-                    text: 'hashchat://room/${widget.room.inviteCode}',
+    return AnimatedBuilder(
+      animation: deps.roomService,
+      builder: (context, _) {
+        final room = deps.roomService.roomById(widget.room.id) ?? widget.room;
+        final isMember = meId.isNotEmpty && room.memberIds.contains(meId);
+
+        return Scaffold(
+          appBar: AppBar(
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  room.title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
                   ),
-                );
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Invite link copied')),
-                );
-              },
+                ),
+                Text(
+                  '${room.kindLabel} · ${room.memberIds.length} member(s)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark
+                        ? AppColors.darkTextSecondary
+                        : AppColors.lightTextSecondary,
+                  ),
+                ),
+              ],
             ),
-        ],
-      ),
+            actions: [
+              if (room.isPublic && !isMember)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FilledButton.tonal(
+                    onPressed: () =>
+                        deps.roomService.joinPublicRoom(room.id),
+                    child: const Text('Follow'),
+                  ),
+                ),
+              IconButton(
+                tooltip: 'Admin & Slow Mode',
+                icon: const Icon(Icons.admin_panel_settings_outlined),
+                onPressed: _openAdminControls,
+              ),
+              if (room.inviteCode.isNotEmpty)
+                IconButton(
+                  tooltip: 'Copy Invite Code',
+                  icon: const Icon(Icons.link_rounded),
+                  onPressed: () {
+                    Clipboard.setData(
+                      ClipboardData(
+                        text: 'hashchat://room/${room.inviteCode}',
+                      ),
+                    );
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Invite link copied')),
+                    );
+                  },
+                ),
+            ],
+          ),
       body: Column(
         children: [
           Expanded(
@@ -339,6 +357,8 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
           ),
         ],
       ),
+        );
+      },
     );
   }
 }

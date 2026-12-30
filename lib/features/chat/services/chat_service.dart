@@ -234,14 +234,26 @@ class ChatService extends ChangeNotifier {
               DateTime.now();
 
           final prev = existingById[convId];
+          final archivedMap = data['archived_by'] is Map
+              ? Map<String, dynamic>.from(data['archived_by'] as Map)
+              : null;
+          final favoriteMap = data['favorite_by'] is Map
+              ? Map<String, dynamic>.from(data['favorite_by'] as Map)
+              : null;
+          final isArchived = archivedMap != null && archivedMap.containsKey(myUid)
+              ? archivedMap[myUid] == true
+              : (prev?.isArchived ?? false);
+          final isFavorite = favoriteMap != null && favoriteMap.containsKey(myUid)
+              ? favoriteMap[myUid] == true
+              : (prev?.isFavorite ?? false);
           nextList.add(
             ConversationModel(
               id: convId,
               peer: peer,
               lastMessage: lastMsg,
               unreadCount: unread,
-              isArchived: prev?.isArchived ?? false,
-              isFavorite: prev?.isFavorite ?? false,
+              isArchived: isArchived,
+              isFavorite: isFavorite,
               lastMessageAt: lastAt,
             ),
           );
@@ -289,7 +301,9 @@ class ChatService extends ChangeNotifier {
             unawaited(
               doc.reference.update({'delivered_at': nowIso}).catchError((_) {}),
             );
-            if (!isAppInForeground || _activeConvId != convId) {
+            if ((!isAppInForeground || _activeConvId != convId) &&
+                settingsService?.isBlocked(msg.senderId) != true &&
+                settingsService?.isConversationMuted(convId) != true) {
               final peer = _peerByConv[convId];
               unawaited(
                 notificationService?.showMessageNotification(
@@ -580,6 +594,18 @@ class ChatService extends ChangeNotifier {
     _conversations[idx] = _conversations[idx].copyWith(isArchived: nextVal);
     unawaited(_saveConversationsCache());
     notifyListeners();
+    final myUid = authService.currentUser?.id ?? '';
+    if (_firebaseReady && myUid.isNotEmpty) {
+      unawaited(
+        _db.collection('conversations').doc(convId).set(
+          {
+            'archived_by': {myUid: nextVal},
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          SetOptions(merge: true),
+        ).catchError((_) {}),
+      );
+    }
   }
 
   Future<void> toggleFavorite(String convId) async {
@@ -589,6 +615,18 @@ class ChatService extends ChangeNotifier {
     _conversations[idx] = _conversations[idx].copyWith(isFavorite: nextVal);
     unawaited(_saveConversationsCache());
     notifyListeners();
+    final myUid = authService.currentUser?.id ?? '';
+    if (_firebaseReady && myUid.isNotEmpty) {
+      unawaited(
+        _db.collection('conversations').doc(convId).set(
+          {
+            'favorite_by': {myUid: nextVal},
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          SetOptions(merge: true),
+        ).catchError((_) {}),
+      );
+    }
   }
 
   Future<void> loadMessages(String convId) async {

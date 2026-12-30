@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hashchat_supabase/core/app_scope.dart';
 import 'package:hashchat_supabase/core/theme/app_colors.dart';
@@ -36,11 +37,18 @@ class _LoginScreenState extends State<LoginScreen> {
       final uid = deps.authService.currentUser!.id;
       deps.settingsService.seedInitial(deps.authService.initialSettings);
       await deps.settingsService.loadFromServer(uid);
+      unawaited(
+        deps.notificationService.setSecureScreen(
+          deps.settingsService.settings.securityNotifications,
+        ),
+      );
+      unawaited(deps.fcmService.initializeForUser(uid));
       await deps.chatService.startSession();
       await deps.statusService.initialize();
       await deps.roomService.initialize();
       await deps.callService.initialize();
       await deps.notificationService.requestPermission();
+      unawaited(deps.notificationService.startNativeKeepAlive());
       if (mounted) {
         Navigator.of(context).popUntil((route) => route.isFirst);
       }

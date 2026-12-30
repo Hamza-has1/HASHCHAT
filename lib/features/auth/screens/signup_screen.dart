@@ -82,12 +82,20 @@ class _SignUpScreenState extends State<SignUpScreen> {
     );
     if (!mounted) return;
     if (ok) {
+      final uid = deps.authService.currentUser!.id;
       deps.settingsService.seedInitial(deps.authService.initialSettings);
+      unawaited(
+        deps.notificationService.setSecureScreen(
+          deps.settingsService.settings.securityNotifications,
+        ),
+      );
+      unawaited(deps.fcmService.initializeForUser(uid));
       await deps.chatService.startSession();
       await deps.statusService.initialize();
       await deps.roomService.initialize();
       await deps.callService.initialize();
       await deps.notificationService.requestPermission();
+      unawaited(deps.notificationService.startNativeKeepAlive());
       if (mounted) {
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
